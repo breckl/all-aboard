@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#d7b57a" />
+    <title>Roof Run</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-container"></div>
+      <div id="overlay">
+        <div class="hud" id="hud">
+          <div class="hud-stats">
+            <p class="score" id="score-wrap" hidden>
+              <span class="label">Score</span>
+              <span id="score">0</span>
+            </p>
+            <p class="lives" id="lives-wrap" hidden>
+              <span class="label" id="lives-label">
+                <span id="lives-label-text">Lives</span>
+                <span class="health-count" id="you-lives-count" hidden aria-hidden="true">3</span>
+              </span>
+              <span class="hearts" aria-hidden="true">
+                <span class="heart">♥</span>
+                <span class="heart">♥</span>
+                <span class="heart">♥</span>
+              </span>
+              <span class="sr-only" id="lives-text">3 lives left</span>
+              <span
+                class="health"
+                id="you-health"
+                hidden
+                role="meter"
+                aria-labelledby="lives-label"
+                aria-valuemin="0"
+                aria-valuemax="3"
+                aria-valuenow="3"
+                aria-valuetext="3 lives left"
+              >
+                <span class="health-fill" id="you-health-fill"></span>
+              </span>
+            </p>
+            <p class="lives" id="bandit-lives-wrap" hidden>
+              <span class="label" id="bandit-lives-label">
+                Bandit
+                <span class="health-count" id="bandit-lives-count" aria-hidden="true">10</span>
+              </span>
+              <span
+                class="health"
+                id="bandit-health"
+                role="meter"
+                aria-labelledby="bandit-lives-label"
+                aria-valuemin="0"
+                aria-valuemax="10"
+                aria-valuenow="10"
+                aria-valuetext="10 lives left"
+              >
+                <span class="health-fill" id="bandit-health-fill"></span>
+              </span>
+            </p>
+          </div>
+          <button type="button" id="pause-btn" hidden aria-pressed="false">Pause</button>
+        </div>
+
+        <p id="hint" class="hint" hidden>Dodge left and right. Jump the gaps. Stay on the roof.</p>
+
+        <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+          <img id="welcome-photo" alt="A cowboy stands on a red boxcar at sunset. All Aboard is written in the sand below the tracks." />
+          <h1 id="welcome-title" tabindex="-1">All aboard</h1>
+          <button type="button" id="welcome-start"><span class="sr-only">Start Game</span></button>
+        </section>
+
+        <section id="name-card" class="card name-card" hidden role="dialog" aria-modal="true" aria-labelledby="name-title">
+          <h2 id="name-title" tabindex="-1">Your name</h2>
+          <a id="watch-clip" class="clip-box" href="./clip.html">watch short animated clip</a>
+          <form id="name-form">
+            <label for="player-name">Type your name. Use the same name to continue your game.</label>
+            <input id="player-name" type="text" maxlength="16" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" />
+            <p id="name-error" hidden>Type your name.</p>
+            <button type="submit" id="name-go" class="primary">Continue</button>
+          </form>
+        </section>
+
+        <section id="menu" class="card" hidden aria-labelledby="title">
+          <h1 id="title">All aboard</h1>
+          <p class="lead">Stay on top of the train while the desert rolls by.</p>
+          <ul>
+            <li>Chase the train, then press Space three times within 5 seconds to jump on.</li>
+            <li>Move left and right to dodge bullets.</li>
+            <li>A bullet costs one life. Falling off the train costs all three.</li>
+            <li>Jump the gaps between the cars.</li>
+            <li>Use the arrow keys and Space bar.</li>
+          </ul>
+          <button type="button" id="play-btn" class="primary" disabled>Loading</button>
+          <button type="button" id="restart-btn" class="secondary" disabled>Restart</button>
+          <button type="button" id="board-btn" class="secondary" disabled>Scoreboard</button>
+          <p id="menu-levels-label" class="level-jumps-label" hidden>Levels</p>
+          <div id="menu-levels" class="level-jumps" role="group" aria-labelledby="menu-levels-label" hidden>
+            <button type="button" id="menu-level-1" class="secondary">Level 1</button>
+            <button type="button" id="menu-level-2" class="secondary">Level 2</button>
+            <button type="button" id="menu-level-3" class="secondary">Level 3</button>
+            <button type="button" id="menu-level-5" class="secondary">Level 4</button>
+            <button type="button" id="menu-level-7" class="secondary">Level 5</button>
+          </div>
+          <section id="menu-minigames" class="minigames" hidden aria-labelledby="menu-minigames-label">
+            <h2 id="menu-minigames-label">Minigames</h2>
+            <div class="level-jumps" role="group" aria-labelledby="menu-minigames-label">
+              <button type="button" id="menu-level-4" class="secondary">Shooting range</button>
+              <button type="button" id="menu-level-6" class="secondary">Horse runner</button>
+              <button type="button" id="menu-level-8" class="secondary">Wanted bandit</button>
+            </div>
+          </section>
+        </section>
+
+        <section id="board-card" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="board-title">
+          <div class="card level-code-card">
+            <h2 id="board-title" class="board-title" tabindex="-1">Scoreboard</h2>
+            <ol id="board-list" aria-labelledby="board-title"></ol>
+            <p id="board-empty">No scores yet.</p>
+            <p id="board-status" hidden>The scoreboard is offline.</p>
+            <button type="button" id="board-close" class="secondary">Close</button>
+          </div>
+        </section>
+
+        <section id="restart-card" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="restart-title">
+          <div class="card level-code-card">
+            <h2 id="restart-title" tabindex="-1">Restart</h2>
+            <p id="restart-detail">Start again at Level 1. Your best score stays on the board.</p>
+            <button type="button" id="restart-yes" class="primary">Restart</button>
+            <button type="button" id="restart-no" class="secondary">Cancel</button>
+          </div>
+        </section>
+
+        <section id="pause-card" class="card" hidden aria-labelledby="pause-title">
+          <h2 id="pause-title">Paused</h2>
+          <button type="button" id="resume-btn" class="secondary">Resume</button>
+          <button type="button" id="front-btn" class="secondary">Front screen</button>
+          <p id="level-jumps-label" class="level-jumps-label">Jump to a level</p>
+          <div id="level-jumps" class="level-jumps" role="group" aria-labelledby="level-jumps-label">
+            <button type="button" id="jump-level-1" class="secondary" aria-label="Jump to Level 1">Level 1</button>
+            <button type="button" id="jump-level-2" class="secondary" aria-label="Jump to Level 2">Level 2</button>
+            <button type="button" id="jump-level-3" class="secondary" aria-label="Jump to Level 3">Level 3</button>
+            <button type="button" id="jump-level-4" class="secondary" aria-label="Jump to Level 4">Level 4</button>
+            <button type="button" id="jump-level-5" class="secondary" aria-label="Jump to Level 5">Level 5</button>
+            <button type="button" id="jump-level-6" class="secondary" aria-label="Jump to Level 6">Level 6</button>
+            <button type="button" id="jump-level-7" class="secondary" aria-label="Jump to Level 7">Level 7</button>
+            <button type="button" id="jump-level-8" class="secondary" aria-label="Jump to Level 8">Level 8</button>
+          </div>
+        </section>
+
+        <section id="level-code" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="level-code-title">
+          <div class="card level-code-card">
+            <h2 id="level-code-title" tabindex="-1">Level code</h2>
+            <form id="level-code-form">
+              <label for="level-code-input">Type the code</label>
+              <input id="level-code-input" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" />
+              <p id="level-code-error" hidden>That code is not right.</p>
+              <p id="level-code-hint" hidden>Hint: the final whistle never blows</p>
+              <button type="submit" id="level-code-go" class="primary">Go</button>
+              <button type="button" id="level-code-cancel" class="secondary">Cancel</button>
+            </form>
+          </div>
+        </section>
+
+        <section id="level-card" class="card" hidden role="dialog" aria-modal="true" aria-labelledby="level-title" aria-describedby="level-detail">
+          <h2 id="level-title" tabindex="-1">Level 2</h2>
+          <p id="level-detail">quicker, and faster bullets</p>
+          <figure id="wanted" class="wanted" hidden>
+            <p class="wanted-star" aria-hidden="true">★</p>
+            <figcaption class="wanted-title">WANTED</figcaption>
+            <p class="wanted-banner">DEAD <span>or</span> ALIVE</p>
+            <div class="wanted-scene">
+              <svg class="wanted-gun" viewBox="0 0 72 44" aria-hidden="true" focusable="false">
+                <rect x="0" y="12" width="46" height="7" fill="#3a2414" />
+                <circle cx="40" cy="15" r="8" fill="#3a2414" />
+                <path fill="#3a2414" d="M34 20h14v8H38l8 14h-10l-6-14h4z" />
+              </svg>
+              <div class="wanted-frame">
+                <img id="wanted-photo" alt="The bandit" width="110" height="130" />
+              </div>
+              <svg class="wanted-gun wanted-gun-right" viewBox="0 0 72 44" aria-hidden="true" focusable="false">
+                <rect x="0" y="12" width="46" height="7" fill="#3a2414" />
+                <circle cx="40" cy="15" r="8" fill="#3a2414" />
+                <path fill="#3a2414" d="M34 20h14v8H38l8 14h-10l-6-14h4z" />
+              </svg>
+            </div>
+            <p class="wanted-reward"><span aria-hidden="true">★</span> REWARD <span aria-hidden="true">★</span></p>
+          </figure>
+        </section>
+
+        <section id="duel-end" class="card duel-end" hidden role="dialog" aria-modal="true" aria-labelledby="duel-end-title">
+          <h2 id="duel-end-title" tabindex="-1">WASTED</h2>
+          <p id="duel-end-detail" hidden>you win</p>
+          <button type="button" id="duel-again">try again</button>
+          <button type="button" id="duel-credits" class="secondary" hidden>credits</button>
+          <button type="button" id="duel-menu" class="secondary" hidden>menu</button>
+        </section>
+
+        <section id="credits" class="credits" hidden role="dialog" aria-modal="true" aria-labelledby="credits-title">
+          <div class="credits-view">
+            <div class="credits-crawl">
+              <h2 id="credits-title" tabindex="-1">All aboard</h2>
+              <p class="credits-role">directed by</p>
+              <p class="credits-name">Amelia LeSueur</p>
+              <p class="credits-role">produced by</p>
+              <p class="credits-name">Grok</p>
+              <p class="credits-role">written by</p>
+              <p class="credits-name">ChatGPT</p>
+              <p class="credits-role">introduced by</p>
+              <p class="credits-name">Breck</p>
+              <p class="credits-role">the horse</p>
+              <p class="credits-name">one brave horse</p>
+              <p class="credits-role">the bandit</p>
+              <p class="credits-name">still wanted</p>
+              <p class="credits-end">the end</p>
+            </div>
+          </div>
+          <button type="button" id="credits-menu" class="secondary">menu</button>
+        </section>
+
+        <section id="over-card" class="card" hidden aria-labelledby="over-title">
+          <h2 id="over-title">Game over</h2>
+          <p id="over-reason"></p>
+          <p id="over-score" class="big"></p>
+          <p id="over-best"></p>
+          <p id="over-board" hidden></p>
+          <div class="actions">
+            <button type="button" id="again-btn" class="primary">Play again</button>
+            <button type="button" id="menu-btn" class="secondary">Menu</button>
+          </div>
+        </section>
+
+        <p id="shoot-hint" class="shoot-hint" hidden>
+          <span id="shoot-label">F to shoot</span>
+          <span id="range-time">10 seconds</span>
+        </p>
+
+        <div id="controls" class="controls" hidden>
+          <button type="button" id="btn-left" aria-keyshortcuts="ArrowLeft">Left</button>
+          <button type="button" id="btn-right" aria-keyshortcuts="ArrowRight">Right</button>
+          <button type="button" id="btn-jump" aria-keyshortcuts="Space">Jump</button>
+          <button type="button" id="btn-shoot" hidden aria-keyshortcuts="F">Shoot</button>
+          <button type="button" id="btn-reload" hidden aria-keyshortcuts="R">Reload</button>
+        </div>
+
+        <p id="live" class="sr-only" aria-live="polite"></p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

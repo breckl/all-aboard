@@ -1,0 +1,1014 @@
+import Phaser from 'phaser'
+import { controls, queueJump, queueReload, queueShoot, releaseHeld } from './controls'
+
+export type FailReason =
+  | 'gap'
+  | 'bullet'
+  | 'side'
+  | 'miss'
+  | 'bomb'
+  | 'time'
+  | 'win'
+  | 'cactus'
+  | 'bush'
+  | 'rock'
+  | 'ride'
+  | 'duel'
+  | 'outgunned'
+
+type Handlers = {
+  onPlay?: () => void
+  onRestart?: () => void
+  onAgain?: () => void
+  onMenu?: () => void
+  onTogglePause?: () => void
+  onFront?: () => void
+  onJumpLevel?: (level: LevelId) => void
+}
+
+type Mode = 'welcome' | 'name' | 'menu' | 'play' | 'paused' | 'over' | 'level'
+export type LevelId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+
+const LEVEL_CODE = 'football forever'
+
+const leftIds = new Set<number>()
+const rightIds = new Set<number>()
+let mode: Mode = 'welcome'
+let codeLevel: LevelId | null = null
+let codeReturn: HTMLElement | null = null
+let codeMisses = 0
+const NAME_KEY = 'roof-run-name'
+let riderName = ''
+let riderScore = 0
+let riderLevel: LevelId = 1
+let ready = false
+let boarded = false
+let shootEnabled = false
+let reloadEnabled = false
+let jumpEnabled = true
+let handlers: Handlers = {}
+
+function must<T extends HTMLElement>(id: string) {
+  const element = document.getElementById(id)
+  if (!element) throw new Error(`Missing #${id}`)
+  return element as T
+}
+
+export function setHandlers(next: Handlers) {
+  handlers = next
+}
+
+export function releaseInput() {
+  leftIds.clear()
+  rightIds.clear()
+  releaseHeld()
+}
+
+export function setScore(score: number) {
+  const scoreEl = must<HTMLElement>('score')
+  const wrap = must<HTMLElement>('score-wrap')
+  scoreEl.textContent = String(score)
+  wrap.classList.remove('bump')
+  void wrap.offsetWidth
+  wrap.classList.add('bump')
+}
+
+export function livesLeft(lives: number) {
+  const snapped = Math.max(0, Math.round(lives * 2) / 2)
+  const whole = Math.floor(snapped)
+  const half = snapped - whole >= 0.5
+  if (snapped <= 0) return '0 lives left'
+  if (whole === 0 && half) return 'Half a life left'
+  if (!half) return whole === 1 ? '1 life left' : `${whole} lives left`
+  if (whole === 1) return '1 and a half lives left'
+  return `${whole} and a half lives left`
+}
+
+export function setLives(lives: number) {
+  const wrap = must<HTMLElement>('lives-wrap')
+  wrap.hidden = false
+  const snapped = Math.max(0, Math.round(lives * 2) / 2)
+  const hearts = wrap.querySelectorAll<HTMLElement>('.heart')
+  hearts.forEach((heart, index) => {
+    const fill = snapped - index
+    const half = fill >= 0.5 && fill < 1
+    const filled = fill >= 1
+    heart.textContent = filled || half ? '♥' : '♡'
+    heart.classList.toggle('half', half)
+    heart.classList.toggle('lost', !filled && !half)
+  })
+  must('lives-text').textContent = livesLeft(snapped)
+  const youHealth = Math.max(0, Math.min(3, Math.round(snapped)))
+  const youMeter = must<HTMLElement>('you-health')
+  const youText = youHealth === 1 ? '1 life left' : `${youHealth} lives left`
+  youMeter.setAttribute('aria-valuenow', String(youHealth))
+  youMeter.setAttribute('aria-valuetext', youText)
+  must<HTMLElement>('you-health-fill').style.width = `${(youHealth / 3) * 100}%`
+  must('you-lives-count').textContent = String(youHealth)
+  wrap.classList.remove('bump')
+  void wrap.offsetWidth
+  wrap.classList.add('bump')
+}
+
+export function setBanditLives(lives: number) {
+  const wrap = must<HTMLElement>('bandit-lives-wrap')
+  wrap.hidden = false
+  const snapped = Math.max(0, Math.min(10, Math.round(lives)))
+  const meter = must<HTMLElement>('bandit-health')
+  const text = snapped === 1 ? '1 life left' : `${snapped} lives left`
+  meter.setAttribute('aria-valuenow', String(snapped))
+  meter.setAttribute('aria-valuetext', text)
+  must<HTMLElement>('bandit-health-fill').style.width = `${(snapped / 10) * 100}%`
+  must('bandit-lives-count').textContent = String(snapped)
+  wrap.classList.remove('bump')
+  void wrap.offsetWidth
+  wrap.classList.add('bump')
+}
+
+function hideName() {
+  must('name-card').hidden = true
+}
+
+function hideLevelCode() {
+  must('level-code').hidden = true
+  codeLevel = null
+  hideName()
+  must('board-card').hidden = true
+}
+
+function savedName() {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function showName() {
+  mode = 'name'
+  releaseInput()
+  setShootReady(false)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('score-wrap').hidden = true
+  must('lives-wrap').hidden = true
+  hideDuelHud()
+  hideHint()
+  must('level-code').hidden = true
+  const error = must('name-error')
+  error.hidden = true
+  const input = must<HTMLInputElement>('player-name')
+  input.value = savedName()
+  input.removeAttribute('aria-invalid')
+  must('name-card').removeAttribute('aria-describedby')
+  must('name-card').hidden = false
+  input.focus()
+  announce('Type your name. Use the same name to continue your game.')
+}
+
+function rememberPlayer(player: BoardRow) {
+  riderName = player.name
+  riderScore = player.score
+  riderLevel = player.lastLevel
+  try {
+    localStorage.setItem(NAME_KEY, player.name)
+  } catch {
+    /* The name still works for this visit. */
+  }
+}
+
+async function acceptName() {
+  const input = must<HTMLInputElement>('player-name')
+  const go = must<HTMLButtonElement>('name-go')
+  const name = input.value.trim().replace(/\s+/g, ' ')
+  const ok = /^[\p{L}\p{N}]+(?:[ '\-][\p{L}\p{N}]+)*$/u.test(name) && name.length <= 16
+  const error = must('name-error')
+  if (!ok) {
+    error.hidden = false
+    error.textContent = name ? 'Use letters and numbers, up to 16 characters.' : 'Type your name.'
+    input.setAttribute('aria-invalid', 'true')
+    must('name-card').setAttribute('aria-describedby', 'name-error')
+    announce(error.textContent)
+    input.focus()
+    return
+  }
+  go.disabled = true
+  try {
+    const response = await fetch('/api/player', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    if (!response.ok) throw new Error('offline')
+    const data = (await response.json()) as { player?: BoardRow; created?: boolean }
+    if (!data.player) throw new Error('offline')
+    rememberPlayer(data.player)
+    showMenu()
+    announce(
+      data.created
+        ? `Hello ${data.player.name}.`
+        : `Welcome back ${data.player.name}. Level ${data.player.lastLevel}.`,
+    )
+  } catch {
+    error.hidden = false
+    error.textContent = 'Could not save your name. Try again.'
+    input.setAttribute('aria-invalid', 'true')
+    must('name-card').setAttribute('aria-describedby', 'name-error')
+    announce(error.textContent)
+    input.focus()
+  } finally {
+    go.disabled = false
+  }
+}
+
+type BoardRow = { name: string; score: number; lastLevel: LevelId }
+
+function renderBoard(scores: BoardRow[]) {
+  const list = must('board-list')
+  list.replaceChildren()
+  for (const [index, row] of scores.entries()) {
+    const item = document.createElement('li')
+    const you = row.name.toLowerCase() === riderName.toLowerCase()
+    if (you) item.className = 'you'
+    const label = document.createElement('span')
+    label.textContent = `${index + 1}. ${row.name}${you ? ' (you)' : ''}`
+    const level = document.createElement('span')
+    level.textContent = `Level ${row.lastLevel}`
+    const points = document.createElement('span')
+    points.textContent = String(row.score)
+    item.append(label, level, points)
+    list.append(item)
+  }
+  must('board-empty').hidden = scores.length > 0
+}
+
+async function loadBoard() {
+  const status = must('board-status')
+  try {
+    const response = await fetch('/api/scores')
+    if (!response.ok) throw new Error('offline')
+    const data = (await response.json()) as { scores?: BoardRow[] }
+    renderBoard(Array.isArray(data.scores) ? data.scores : [])
+    status.hidden = true
+  } catch {
+    status.hidden = false
+  }
+}
+
+export function continueLevel() {
+  return riderLevel
+}
+
+export function continueScore() {
+  return riderScore
+}
+
+let progressTimer = 0
+let progressQueued: { score?: number; lastLevel?: LevelId } | null = null
+
+function flushProgress() {
+  window.clearTimeout(progressTimer)
+  progressTimer = 0
+  const queued = progressQueued
+  progressQueued = null
+  if (!queued || !riderName) return
+  const body: { name: string; score?: number; lastLevel?: LevelId } = { name: riderName }
+  if (queued.score !== undefined) body.score = queued.score
+  if (queued.lastLevel) body.lastLevel = queued.lastLevel
+  void fetch('/api/progress', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    /* The next save can try again. */
+  })
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushProgress()
+  })
+}
+
+export function saveProgress(update: { score?: number; lastLevel?: LevelId }) {
+  if (!riderName) return
+  const lastLevel = update.lastLevel
+  const score = update.score
+  if (lastLevel) riderLevel = lastLevel
+  if (score !== undefined && score > riderScore) riderScore = score
+  const sendScore = score !== undefined && score >= riderScore ? score : undefined
+  if (sendScore === undefined && !lastLevel) return
+  progressQueued = {
+    score: sendScore ?? progressQueued?.score,
+    lastLevel: lastLevel ?? progressQueued?.lastLevel,
+  }
+  if (lastLevel) {
+    flushProgress()
+    return
+  }
+  window.clearTimeout(progressTimer)
+  progressTimer = window.setTimeout(flushProgress, 800)
+}
+
+export function publishScore(score: number) {
+  const line = must('over-board')
+  if (!riderName || score < 1) {
+    line.hidden = true
+    return
+  }
+  void fetch('/api/progress', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: riderName, score }),
+  })
+    .then(async (response) => {
+      if (!response.ok) throw new Error('offline')
+      const data = (await response.json()) as { player?: BoardRow; scores?: BoardRow[] }
+      if (data.player) rememberPlayer(data.player)
+      renderBoard(Array.isArray(data.scores) ? data.scores : [])
+      line.hidden = false
+      line.textContent = `Saved for ${riderName}.`
+    })
+    .catch(() => {
+      line.hidden = false
+      line.textContent = 'Could not save this score.'
+    })
+}
+
+function describeLevelCode() {
+  const dialog = must('level-code')
+  const ids = ['level-code-error', 'level-code-hint'].filter((id) => !must(id).hidden)
+  if (ids.length) dialog.setAttribute('aria-describedby', ids.join(' '))
+  else dialog.removeAttribute('aria-describedby')
+}
+
+function askLevelCode(level: LevelId, from: HTMLElement) {
+  codeLevel = level
+  codeReturn = from
+  must('level-code-error').hidden = true
+  must('level-code-hint').hidden = codeMisses < 2
+  const input = must<HTMLInputElement>('level-code-input')
+  input.value = ''
+  input.removeAttribute('aria-invalid')
+  describeLevelCode()
+  must('level-code').hidden = false
+  input.focus()
+  announce(
+    codeMisses >= 2
+      ? `Type the code to play Level ${level}. Hint: the final whistle never blows.`
+      : `Type the code to play Level ${level}.`,
+  )
+}
+
+function rejectLevelCode() {
+  codeMisses += 1
+  must('level-code-error').hidden = false
+  const showHint = codeMisses >= 2
+  must('level-code-hint').hidden = !showHint
+  const input = must<HTMLInputElement>('level-code-input')
+  input.setAttribute('aria-invalid', 'true')
+  describeLevelCode()
+  announce(showHint ? 'That code is not right. Hint: the final whistle never blows.' : 'That code is not right.')
+  input.focus()
+}
+
+function submitLevelCode() {
+  if (codeLevel === null) return
+  const typed = must<HTMLInputElement>('level-code-input').value.trim().toLowerCase()
+  if (typed !== LEVEL_CODE) {
+    rejectLevelCode()
+    return
+  }
+  const level = codeLevel
+  hideLevelCode()
+  handlers.onJumpLevel?.(level)
+}
+
+function cancelLevelCode() {
+  const back = codeReturn
+  hideLevelCode()
+  back?.focus()
+  announce('Staying here.')
+}
+
+function hideDuelHud() {
+  must('duel-end').hidden = true
+  must('credits').hidden = true
+  must('bandit-lives-wrap').hidden = true
+  must('lives-label-text').textContent = 'Lives'
+  must('you-lives-count').hidden = true
+  must('you-health').hidden = true
+  must<HTMLElement>('lives-wrap').querySelector<HTMLElement>('.hearts')!.hidden = false
+  must('lives-text').hidden = false
+  must('hud').classList.remove('duel')
+  must('controls').classList.remove('duel')
+}
+
+export function announce(message: string) {
+  must<HTMLElement>('live').textContent = message
+}
+
+export function showHint(message?: string) {
+  const hint = must<HTMLElement>('hint')
+  if (message) hint.textContent = message
+  hint.hidden = false
+}
+
+export function hideHint() {
+  must<HTMLElement>('hint').hidden = true
+}
+
+export function rememberBest(score: number) {
+  const key = 'roof-run-best'
+  try {
+    const stored = Number(localStorage.getItem(key) ?? '0')
+    const previous = Number.isFinite(stored) ? stored : 0
+    const best = Math.max(previous, score)
+    if (best !== previous) localStorage.setItem(key, String(best))
+    return best
+  } catch {
+    return score
+  }
+}
+
+export function markReady() {
+  ready = true
+  const play = must<HTMLButtonElement>('play-btn')
+  const restart = must<HTMLButtonElement>('restart-btn')
+  const board = must<HTMLButtonElement>('board-btn')
+  play.disabled = false
+  restart.disabled = false
+  board.disabled = false
+  if (play.textContent === 'Loading') {
+    if (riderLevel > 1) {
+      play.textContent = `Continue Level ${riderLevel}`
+      play.setAttribute('aria-label', `Continue from Level ${riderLevel}`)
+    } else {
+      play.textContent = 'Play'
+      play.setAttribute('aria-label', 'Play from Level 1')
+    }
+  }
+}
+
+export function setJumpEnabled(on: boolean) {
+  jumpEnabled = on
+  must<HTMLButtonElement>('btn-jump').hidden = !on
+  must('controls').classList.toggle('no-jump', !on)
+}
+
+export function setShootReady(on: boolean, reload = false) {
+  shootEnabled = on
+  reloadEnabled = on && reload
+  const button = must<HTMLButtonElement>('btn-shoot')
+  button.hidden = !on
+  must<HTMLButtonElement>('btn-reload').hidden = !reloadEnabled
+  must('shoot-hint').hidden = !on
+  must('shoot-label').textContent = reloadEnabled ? 'F to shoot. R to reload' : 'F to shoot'
+  const controls = must('controls')
+  controls.classList.toggle('shooting', on && !reloadEnabled)
+  controls.classList.toggle('reloading', reloadEnabled)
+  if (!reloadEnabled) setGunLoaded(true)
+}
+
+export function setGunLoaded(loaded: boolean) {
+  const shoot = must<HTMLButtonElement>('btn-shoot')
+  const empty = reloadEnabled && !loaded
+  shoot.disabled = empty
+  shoot.setAttribute('aria-disabled', empty ? 'true' : 'false')
+}
+
+export function setRangeTime(seconds: number | null) {
+  const time = must<HTMLElement>('range-time')
+  if (seconds === null) {
+    time.hidden = true
+    return
+  }
+  time.hidden = false
+  time.textContent = seconds === 1 ? '1 second' : `${seconds} seconds`
+}
+
+export function openFront() {
+  if (boarded) showMenu()
+  else showWelcome()
+}
+
+export function resetFront() {
+  boarded = false
+}
+
+function showWelcome() {
+  mode = 'welcome'
+  releaseInput()
+  setShootReady(false)
+  must('welcome').hidden = false
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('score-wrap').hidden = true
+  must('lives-wrap').hidden = true
+  hideDuelHud()
+  hideLevelCode()
+  hideHint()
+  must<HTMLButtonElement>('welcome-start').focus()
+  announce('All aboard.')
+}
+
+function dismissWelcome() {
+  if (boarded) return
+  boarded = true
+  must('welcome').hidden = true
+  showName()
+}
+
+export function showMenu() {
+  mode = 'menu'
+  releaseInput()
+  setShootReady(false)
+  must('welcome').hidden = true
+  must('menu').hidden = false
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('score-wrap').hidden = true
+  must('lives-wrap').hidden = true
+  hideDuelHud()
+  hideLevelCode()
+  must('restart-card').hidden = true
+  hideHint()
+  const play = must<HTMLButtonElement>('play-btn')
+  const restart = must<HTMLButtonElement>('restart-btn')
+  const board = must<HTMLButtonElement>('board-btn')
+  play.disabled = !ready
+  restart.disabled = !ready
+  board.disabled = !ready
+  if (!ready) play.textContent = 'Loading'
+  else if (riderLevel > 1) {
+    play.textContent = `Continue Level ${riderLevel}`
+    play.setAttribute('aria-label', `Continue from Level ${riderLevel}`)
+  } else {
+    play.textContent = 'Play'
+    play.setAttribute('aria-label', 'Play from Level 1')
+  }
+  const tester = riderName.trim().toLowerCase() === 'amelia'
+  must('menu-levels-label').hidden = !tester
+  must('menu-levels').hidden = !tester
+  must('menu-minigames').hidden = !tester
+  void loadBoard()
+}
+
+function setRideLayout(on: boolean) {
+  const controlsEl = must('controls')
+  controlsEl.classList.toggle('ride', on)
+  if (on) controlsEl.classList.remove('duel')
+  must('btn-left').hidden = on
+  must('btn-right').hidden = on
+}
+
+export function showRide(announceStart = false) {
+  mode = 'play'
+  releaseInput()
+  setShootReady(false)
+  setJumpEnabled(true)
+  setRideLayout(true)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = false
+  must('score-wrap').hidden = false
+  must('lives-wrap').hidden = false
+  hideDuelHud()
+  hideLevelCode()
+  const pause = must<HTMLButtonElement>('pause-btn')
+  pause.hidden = false
+  pause.textContent = 'Pause'
+  pause.setAttribute('aria-pressed', 'false')
+  if (announceStart) {
+    showHint('Jump. A cactus or a rock costs one life.')
+    announce('Ride. Keep jumping the cacti, rocks, and bushes. A cactus or a rock costs one life. The ride lasts until your lives are gone.')
+  }
+}
+
+export function showDuel(announceStart = false) {
+  mode = 'play'
+  releaseInput()
+  const controlsEl = must('controls')
+  controlsEl.classList.remove('ride')
+  controlsEl.classList.add('duel')
+  must('btn-left').hidden = true
+  must('btn-right').hidden = true
+  setJumpEnabled(true)
+  setShootReady(true, true)
+  setRangeTime(null)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  controlsEl.hidden = false
+  must('score-wrap').hidden = false
+  must('lives-wrap').hidden = false
+  must('bandit-lives-wrap').hidden = false
+  must('lives-label-text').textContent = 'You'
+  must('you-lives-count').hidden = false
+  must('you-health').hidden = false
+  must<HTMLElement>('lives-wrap').querySelector<HTMLElement>('.hearts')!.hidden = true
+  must('lives-text').hidden = true
+  must('hud').classList.add('duel')
+  hideLevelCode()
+  const pause = must<HTMLButtonElement>('pause-btn')
+  pause.hidden = false
+  pause.textContent = 'Pause'
+  pause.setAttribute('aria-pressed', 'false')
+  if (announceStart) {
+    showHint('Press Reload, then shoot. Press the Space bar to jump.')
+    announce('Duel. You have 3 lives. The bandit has 10. Press Reload, then shoot. Press the Space bar to jump.')
+  }
+}
+
+export function showPlay(announceStart: boolean) {
+  mode = 'play'
+  setRideLayout(false)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = false
+  setJumpEnabled(true)
+  must('score-wrap').hidden = false
+  must('lives-wrap').hidden = false
+  hideDuelHud()
+  hideLevelCode()
+  const pause = must<HTMLButtonElement>('pause-btn')
+  pause.hidden = false
+  pause.textContent = 'Pause'
+  pause.setAttribute('aria-pressed', 'false')
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest('#menu, #name-card, #board-card, #restart-card, #over-card, #pause-card, #level-card, #level-code, #duel-end, #credits')) {
+    active.blur()
+  }
+  if (announceStart) {
+    announce('Chase the train. When you catch up, press space 3 times within 5 seconds to jump on.')
+  }
+}
+
+export function showLevel(title: string, detail: string, poster = false) {
+  mode = 'level'
+  releaseInput()
+  hideHint()
+  setShootReady(false)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  hideDuelHud()
+  hideLevelCode()
+  const card = must<HTMLElement>('level-card')
+  card.hidden = false
+  const heading = must<HTMLElement>('level-title')
+  heading.textContent = title
+  must('level-detail').textContent = detail
+  must('wanted').hidden = !poster
+  heading.focus()
+  announce(poster ? `${title}. ${detail}. Wanted. Dead or alive.` : detail ? `${title}. ${detail}` : `${title}.`)
+}
+
+export function hideLevel() {
+  must('level-card').hidden = true
+  must('wanted').hidden = true
+}
+
+export function showPaused(showLevels = true) {
+  mode = 'paused'
+  releaseInput()
+  hideLevelCode()
+  must('level-jumps-label').hidden = !showLevels
+  must('level-jumps').hidden = !showLevels
+  must('pause-card').hidden = false
+  must('controls').hidden = true
+  const pause = must<HTMLButtonElement>('pause-btn')
+  pause.hidden = false
+  pause.textContent = 'Resume'
+  pause.setAttribute('aria-pressed', 'true')
+  must<HTMLButtonElement>('resume-btn').focus()
+  announce('Paused. Front screen.')
+}
+
+export function showDuelEnd(result: 'win' | 'lose') {
+  mode = 'over'
+  releaseInput()
+  setShootReady(false)
+  hideHint()
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('score-wrap').hidden = true
+  must('lives-wrap').hidden = true
+  hideDuelHud()
+  hideLevelCode()
+  const card = must<HTMLElement>('duel-end')
+  const title = must<HTMLElement>('duel-end-title')
+  const detail = must<HTMLElement>('duel-end-detail')
+  const again = must<HTMLButtonElement>('duel-again')
+  const credits = must<HTMLButtonElement>('duel-credits')
+  const menu = must<HTMLButtonElement>('duel-menu')
+  card.hidden = false
+  must('credits').hidden = true
+  card.classList.toggle('won', result === 'win')
+  card.classList.toggle('lost', result === 'lose')
+  if (result === 'win') {
+    title.textContent = 'YEE HAW'
+    detail.hidden = false
+    detail.textContent = 'you win'
+    card.setAttribute('aria-describedby', 'duel-end-detail')
+    again.hidden = true
+    credits.hidden = false
+    menu.hidden = false
+    credits.focus()
+    announce('YEE HAW. you win.')
+    return
+  }
+  title.textContent = 'WASTED'
+  detail.hidden = true
+  detail.textContent = ''
+  card.removeAttribute('aria-describedby')
+  again.hidden = false
+  credits.hidden = true
+  menu.hidden = true
+  again.focus()
+  announce('WASTED. try again.')
+}
+
+export function showOver(result: { score: number; best: number; title: string; reason: string }) {
+  mode = 'over'
+  releaseInput()
+  setShootReady(false)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('level-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('score-wrap').hidden = true
+  must('lives-wrap').hidden = true
+  hideDuelHud()
+  hideLevelCode()
+  hideHint()
+  const card = must<HTMLElement>('over-card')
+  card.hidden = false
+  must('over-title').textContent = result.title
+  must('over-reason').textContent = result.reason
+  must('over-score').textContent = `Score ${result.score}`
+  must('over-best').textContent = `Best ${result.best}`
+  must('over-board').hidden = true
+  must<HTMLButtonElement>('again-btn').focus()
+}
+
+function bindHold(button: HTMLButtonElement, side: 'left' | 'right') {
+  const ids = side === 'left' ? leftIds : rightIds
+  const sync = () => {
+    controls[side] = ids.size > 0
+  }
+
+  button.addEventListener('pointerdown', (event) => {
+    if (mode !== 'play') return
+    ids.add(event.pointerId)
+    sync()
+    try {
+      button.setPointerCapture(event.pointerId)
+    } catch {
+      // Window pointerup still releases the hold.
+    }
+  })
+
+  const end = (event: PointerEvent) => {
+    if (!ids.has(event.pointerId)) return
+    ids.delete(event.pointerId)
+    sync()
+  }
+
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
+
+  button.addEventListener('click', (event) => {
+    if (event.detail !== 0 || mode !== 'play') return
+    controls.nudge = side === 'left' ? -1 : 1
+  })
+}
+
+export function initUi() {
+  const play = must<HTMLButtonElement>('play-btn')
+  const again = must<HTMLButtonElement>('again-btn')
+  const menu = must<HTMLButtonElement>('menu-btn')
+  const pause = must<HTMLButtonElement>('pause-btn')
+  const resume = must<HTMLButtonElement>('resume-btn')
+  const jump = must<HTMLButtonElement>('btn-jump')
+
+  play.addEventListener('click', () => handlers.onPlay?.())
+  must<HTMLButtonElement>('welcome-start').addEventListener('click', () => dismissWelcome())
+  must<HTMLButtonElement>('board-btn').addEventListener('click', () => {
+    must('board-card').hidden = false
+    must<HTMLElement>('board-title').focus()
+    announce('Scoreboard.')
+    void loadBoard()
+  })
+  must<HTMLButtonElement>('board-close').addEventListener('click', () => {
+    must('board-card').hidden = true
+    must<HTMLButtonElement>('board-btn').focus()
+  })
+  must<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
+    must('restart-card').hidden = false
+    must<HTMLElement>('restart-title').focus()
+    announce('Restart from Level 1. Your best score stays on the board.')
+  })
+  must<HTMLButtonElement>('restart-yes').addEventListener('click', () => {
+    must('restart-card').hidden = true
+    handlers.onRestart?.()
+  })
+  must<HTMLButtonElement>('restart-no').addEventListener('click', () => {
+    must('restart-card').hidden = true
+    must<HTMLButtonElement>('restart-btn').focus()
+    announce('Staying on your saved level.')
+  })
+  again.addEventListener('click', () => handlers.onAgain?.())
+  menu.addEventListener('click', () => handlers.onMenu?.())
+  must<HTMLButtonElement>('duel-again').addEventListener('click', () => handlers.onAgain?.())
+  must<HTMLButtonElement>('duel-credits').addEventListener('click', () => {
+    must('duel-end').hidden = true
+    must('credits').hidden = false
+    must<HTMLElement>('credits-title').focus()
+    announce('Credits. Directed by Amelia LeSueur. Produced by Grok. Introduced by Breck.')
+  })
+  must<HTMLButtonElement>('duel-menu').addEventListener('click', () => handlers.onMenu?.())
+  must<HTMLButtonElement>('credits-menu').addEventListener('click', () => handlers.onMenu?.())
+  pause.addEventListener('click', () => handlers.onTogglePause?.())
+  resume.addEventListener('click', () => handlers.onTogglePause?.())
+  must<HTMLButtonElement>('front-btn').addEventListener('click', () => handlers.onFront?.())
+  ;([1, 2, 3, 4, 5, 6, 7, 8] as const).forEach((level) => {
+    must<HTMLButtonElement>(`jump-level-${level}`).addEventListener('click', (event) => {
+      askLevelCode(level, event.currentTarget as HTMLElement)
+    })
+    must<HTMLButtonElement>(`menu-level-${level}`).addEventListener('click', () => {
+      if (mode !== 'menu' || riderName.trim().toLowerCase() !== 'amelia') return
+      handlers.onJumpLevel?.(level)
+    })
+  })
+  must<HTMLFormElement>('level-code-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    submitLevelCode()
+  })
+  must<HTMLButtonElement>('level-code-cancel').addEventListener('click', () => cancelLevelCode())
+  must<HTMLFormElement>('name-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (mode !== 'name') return
+    acceptName()
+  })
+
+  bindHold(must<HTMLButtonElement>('btn-left'), 'left')
+  bindHold(must<HTMLButtonElement>('btn-right'), 'right')
+
+  jump.addEventListener('pointerdown', () => {
+    if (mode !== 'play' || !jumpEnabled) return
+    queueJump()
+  })
+  jump.addEventListener('click', (event) => {
+    if (event.detail !== 0 || mode !== 'play' || !jumpEnabled) return
+    queueJump()
+  })
+
+  const shoot = must<HTMLButtonElement>('btn-shoot')
+  shoot.addEventListener('pointerdown', () => {
+    if (mode !== 'play' || !shootEnabled || shoot.disabled) return
+    queueShoot()
+  })
+  shoot.addEventListener('click', (event) => {
+    if (event.detail !== 0 || mode !== 'play' || !shootEnabled || shoot.disabled) return
+    queueShoot()
+  })
+
+  const reload = must<HTMLButtonElement>('btn-reload')
+  reload.addEventListener('pointerdown', () => {
+    if (mode !== 'play' || !reloadEnabled) return
+    queueReload()
+  })
+  reload.addEventListener('click', (event) => {
+    if (event.detail !== 0 || mode !== 'play' || !reloadEnabled) return
+    queueReload()
+  })
+
+  window.addEventListener('keydown', (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    const onButton = Boolean(target?.closest('button'))
+
+    if (!must('board-card').hidden) {
+      if (event.code === 'Escape') {
+        event.preventDefault()
+        must('board-card').hidden = true
+        must<HTMLButtonElement>('board-btn').focus()
+      }
+      return
+    }
+
+    if (!must('restart-card').hidden) {
+      if (event.code === 'Escape') {
+        event.preventDefault()
+        must('restart-card').hidden = true
+        must<HTMLButtonElement>('restart-btn').focus()
+      }
+      return
+    }
+
+    if (!must('level-code').hidden) {
+      if (event.code === 'Escape') {
+        event.preventDefault()
+        cancelLevelCode()
+      }
+      return
+    }
+
+    if (mode === 'welcome' && event.code === 'Space' && !event.repeat) {
+      event.preventDefault()
+      dismissWelcome()
+      return
+    }
+
+    if (event.code === 'Escape' && (mode === 'play' || mode === 'paused')) {
+      event.preventDefault()
+      handlers.onTogglePause?.()
+      return
+    }
+
+    if (mode !== 'play') return
+
+    if (event.code === 'ArrowLeft') {
+      controls.left = true
+      event.preventDefault()
+    } else if (event.code === 'ArrowRight') {
+      controls.right = true
+      event.preventDefault()
+    } else if (event.code === 'Space' && !onButton && !event.repeat) {
+      if (jumpEnabled) queueJump()
+      event.preventDefault()
+    } else if (event.code === 'KeyF' && shootEnabled && !onButton && !event.repeat) {
+      queueShoot()
+      event.preventDefault()
+    } else if (event.code === 'KeyR' && reloadEnabled && !onButton && !event.repeat) {
+      queueReload()
+      event.preventDefault()
+    }
+  })
+
+  window.addEventListener('keyup', (event) => {
+    if (event.code === 'ArrowLeft') controls.left = false
+    if (event.code === 'ArrowRight') controls.right = false
+  })
+
+  window.addEventListener('blur', releaseInput)
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mode === 'play') handlers.onTogglePause?.()
+  })
+}
+
+export function bindOverlay(game: Phaser.Game) {
+  const overlay = must<HTMLElement>('overlay')
+  const app = must<HTMLElement>('app')
+
+  const place = () => {
+    const canvas = game.canvas
+    if (!canvas) return
+    canvas.setAttribute('aria-hidden', 'true')
+    const canvasBox = canvas.getBoundingClientRect()
+    const appBox = app.getBoundingClientRect()
+    if (canvasBox.width < 2 || canvasBox.height < 2) return
+    overlay.style.left = `${canvasBox.left - appBox.left}px`
+    overlay.style.top = `${canvasBox.top - appBox.top}px`
+    overlay.style.width = `${canvasBox.width}px`
+    overlay.style.height = `${canvasBox.height}px`
+    overlay.classList.add('ready')
+  }
+
+  game.scale.on('resize', place)
+  window.addEventListener('resize', place)
+  requestAnimationFrame(place)
+  window.setTimeout(place, 50)
+  window.setTimeout(place, 300)
+}
