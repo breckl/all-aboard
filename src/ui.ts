@@ -524,7 +524,7 @@ function describeLevelCode() {
   else dialog.removeAttribute('aria-describedby')
 }
 
-function askLevelCode(level: LevelId, from: HTMLElement) {
+export function askLevelCode(level: LevelId, from: HTMLElement) {
   codeLevel = level
   codeReturn = from
   must('level-code-error').hidden = true

@@ -9,7 +9,6 @@ import {
   GAME_HEIGHT,
   BULLET_EXTRA_SPEED,
   FAST_BULLET_BONUS,
-  LEVEL_EIGHT_SCORE,
   LEVEL_FOUR_HARD_SEC,
   LEVEL_FOUR_SCORE,
   LEVEL_FOUR_SEC,
@@ -85,7 +84,6 @@ export class Play extends Phaser.Scene {
   private rangeShown = LEVEL_FOUR_SEC
   private rangeRound: 1 | 2 | 3 = 1
   private rangeTimed = false
-  private gunLoaded = true
   private level = 1
   private showingLevel = false
   private pendingLevel = 0
@@ -130,7 +128,6 @@ export class Play extends Phaser.Scene {
     this.rangeShown = LEVEL_FOUR_SEC
     this.rangeRound = 1
     this.rangeTimed = false
-    this.gunLoaded = true
     this.level = 1
     this.showingLevel = false
     this.pendingLevel = 0
@@ -582,7 +579,6 @@ export class Play extends Phaser.Scene {
     this.hinted = true
     hideLevel()
     showPlay(false)
-    this.gunLoaded = true
     setShootReady(true, false)
     setJumpEnabled(false)
     setGunLoaded(true)

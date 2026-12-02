@@ -75,7 +75,6 @@ export class Train {
   private levelThree = false
   private still = false
   private carsMade = 0
-  private levelCars = 0
   private kitQuota = 0
   private kitsPlaced = 0
   /** Skip attaching kits to the next few generated cars (keeps them off the start). */
