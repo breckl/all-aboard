@@ -1238,7 +1238,11 @@ export function initUi() {
       return
     }
 
-    if (event.code === 'Escape' && (mode === 'play' || mode === 'paused')) {
+    if (
+      (event.code === 'Escape' || event.code === 'KeyP') &&
+      (mode === 'play' || mode === 'paused') &&
+      !event.repeat
+    ) {
       event.preventDefault()
       handlers.onTogglePause?.()
       return
