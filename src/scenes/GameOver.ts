@@ -1,7 +1,17 @@
 import Phaser from 'phaser'
 import { Desert } from '../objects/Desert'
 import { Train } from '../objects/Train'
-import { announce, publishScore, rememberBest, setHandlers, showOver, type FailReason } from '../ui'
+import {
+  announce,
+  continueLevel,
+  continueScore,
+  publishScore,
+  rememberBest,
+  setHandlers,
+  showOver,
+  type FailReason,
+  type LevelId,
+} from '../ui'
 
 export class GameOver extends Phaser.Scene {
   private desert!: Desert
@@ -48,7 +58,14 @@ export class GameOver extends Phaser.Scene {
     publishScore(this.score)
     announce(`${title}. ${reasonText} Score ${this.score}. Best ${best}.`)
     setHandlers({
-      onAgain: () => this.scene.start('Play'),
+      onAgain: () => {
+        const level = continueLevel()
+        const score = continueScore()
+        if (level === 6) this.scene.start('Ride', { score })
+        else if (level === 8) this.scene.start('Duel', { score })
+        else if (level === 1) this.scene.start('Play')
+        else this.scene.start('Play', { jumpLevel: level as LevelId, score })
+      },
       onMenu: () => this.scene.start('Menu'),
     })
   }

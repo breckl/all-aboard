@@ -17,29 +17,40 @@ export const HOP_MS = 640
 export const HOP_LIFT = 28
 
 export const BASE_SCROLL = 280
-export const MAX_SCROLL = 560
-export const SCROLL_PER_GAP = 12
 
 /** Desert, rocks, and rails, relative to the train. */
 export const GROUND_SCROLL = 0.55
 
 export const BULLET_EXTRA_SPEED = 200
-/** How much faster Level 2 and Level 7 bullets travel than a Level 1 bullet. */
+/** How much faster mid/fast train bullets travel than a Level 1 bullet. */
 export const FAST_BULLET_BONUS = 100
-/** Score that freezes the run and shows Level 2. */
-export const LEVEL_TWO_SCORE = 200
+/** Points needed on Level 1 and Level 3 train stretches. */
+export const TRAIN_LEVEL_GOAL = 100
+/** Points needed on Level 2. */
+export const LEVEL_TWO_GOAL = 200
+/** Points needed on Level 4 and Level 5 (faster train stretches). */
+export const FAST_TRAIN_GOAL = 250
+/** Absolute scores used when jumping into a level from the menu. */
+export const LEVEL_TWO_SCORE = 100
 export const LEVEL_TWO_PAUSE_MS = 5000
-/** Extra train speed once Level 2 starts. Ground stays at the same fraction of the train. */
-export const LEVEL_TWO_SCROLL_BONUS = 140
-export const LEVEL_TWO_SCROLL_CAP = 700
-/** Score that freezes the run and shows Level 3. */
-export const LEVEL_THREE_SCORE = 450
-/** Score that freezes the run and shows Level 4, the target practice. */
-export const LEVEL_FOUR_SCORE = 650
-/** Score that ends Level 5 and starts the horse ride. */
-export const LEVEL_SIX_SCORE = 850
-/** Score that ends Level 7 and starts the shoot-out. */
-export const LEVEL_EIGHT_SCORE = 1050
+/** Score when entering Level 3 from a jump. */
+export const LEVEL_THREE_SCORE = 300
+/** Score when entering Target Practice / Level 4 from a jump. */
+export const LEVEL_FOUR_SCORE = 400
+/** Score when entering Keep Riding / Level 5 from a jump. */
+export const LEVEL_SIX_SCORE = 650
+/** Score when entering The Final Draw from a jump. */
+export const LEVEL_EIGHT_SCORE = 900
+
+/** Relative score needed to clear a train stretch. */
+export function trainGoal(level: number) {
+  if (level === 2) return LEVEL_TWO_GOAL
+  if (level === 5 || level === 7) return FAST_TRAIN_GOAL
+  return TRAIN_LEVEL_GOAL
+}
+
+/** Gaps to go from a level's start speed to its top speed. */
+const SCROLL_RAMP_GAPS = 10
 /** Seconds to shoot the Medium round of Level 4. */
 export const LEVEL_FOUR_SEC = 10
 /** Seconds to shoot the Hard round of Level 4. */
@@ -59,6 +70,11 @@ export const LIVES = 3
 /** Seconds a bullet cannot take another life after a hit. */
 export const HURT_SEC = 1.1
 
+/** Chance a legendary gold bar appears on a train stretch or Keep Riding. */
+export const GOLD_CHANCE = 0.1
+/** Points awarded when the gold bar is collected. */
+export const GOLD_POINTS = 1500
+
 export const GAP_EDGE = 16
 export const COYOTE_SEC = 0.1
 
@@ -75,10 +91,19 @@ export function playerY() {
   return GAME_HEIGHT * PLAYER_Y_RATIO
 }
 
+function rampScroll(start: number, end: number, gapsCleared: number) {
+  const t = Math.min(1, Math.max(0, gapsCleared) / SCROLL_RAMP_GAPS)
+  return start + (end - start) * t
+}
+
+/** Train scroll speed in px/s. Levels ramp with gaps cleared on that stretch. */
 export function scrollSpeed(gapsCleared: number, level = 1) {
-  const speed = Math.min(MAX_SCROLL, BASE_SCROLL + gapsCleared * SCROLL_PER_GAP)
-  if (level === 2) return Math.min(LEVEL_TWO_SCROLL_CAP, speed + LEVEL_TWO_SCROLL_BONUS)
-  return speed
+  if (level === 1) return rampScroll(280, 300, gapsCleared)
+  if (level === 2) return rampScroll(300, 330, gapsCleared)
+  if (level === 3) return 300
+  if (level === 5) return rampScroll(300, 330, gapsCleared)
+  if (level === 7) return rampScroll(330, 350, gapsCleared)
+  return BASE_SCROLL
 }
 
 export function gapSize(scroll: number, early: boolean) {

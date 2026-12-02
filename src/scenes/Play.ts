@@ -11,13 +11,14 @@ import {
   FAST_BULLET_BONUS,
   LEVEL_EIGHT_SCORE,
   LEVEL_FOUR_HARD_SEC,
-  LEVEL_FOUR_ROUND_MS,
   LEVEL_FOUR_SCORE,
   LEVEL_FOUR_SEC,
   LEVEL_SIX_SCORE,
   LEVEL_THREE_SCORE,
   LEVEL_TWO_PAUSE_MS,
   LEVEL_TWO_SCORE,
+  trainGoal,
+  GOLD_POINTS,
   LIVES,
   TRAIN_LEFT,
   TRAIN_RIGHT,
@@ -25,7 +26,9 @@ import {
   playerY,
   scrollSpeed,
 } from '../config'
-import { consumeJump, consumeNudge, consumeReload, consumeShoot, consumeTaps, controls } from '../controls'
+import { pauseMusic, playGunshot, playMusic, resumeMusic, stopMusic } from '../audio'
+import { chamberBusy, fireChamber } from '../chamber'
+import { consumeJump, consumeNudge, consumeShoot, consumeTaps, controls } from '../controls'
 import { Bullets } from '../objects/Bullets'
 import { Desert } from '../objects/Desert'
 import { Player } from '../objects/Player'
@@ -48,8 +51,12 @@ import {
   setShootReady,
   showHint,
   showLevel,
+  showGoldFound,
   showPaused,
+  showResumeCountdown,
   showPlay,
+  levelLabel,
+  markLevelCleared,
   type FailReason,
   type LevelId,
 } from '../ui'
@@ -66,6 +73,7 @@ export class Play extends Phaser.Scene {
   private coyote = COYOTE_SEC
   private gaps = 0
   private gapsAtStretch = 0
+  private levelBaseScore = 0
   private score = 0
   private lives = LIVES
   private hurt = 0
@@ -73,6 +81,7 @@ export class Play extends Phaser.Scene {
   private shotsFired = 0
   private shootWait = 0
   private rangeLeft = LEVEL_FOUR_SEC
+  private rangeTotal = LEVEL_FOUR_SEC
   private rangeShown = LEVEL_FOUR_SEC
   private rangeRound: 1 | 2 | 3 = 1
   private rangeTimed = false
@@ -90,6 +99,8 @@ export class Play extends Phaser.Scene {
   private mountLeft = 0
   private jumpStart: LevelId | null = null
   private carryScore: number | null = null
+  private wasHopping = false
+  private pendingLandScore = 0
 
   constructor() {
     super('Play')
@@ -107,6 +118,7 @@ export class Play extends Phaser.Scene {
     this.coyote = COYOTE_SEC
     this.gaps = 0
     this.gapsAtStretch = 0
+    this.levelBaseScore = 0
     this.score = 0
     this.lives = LIVES
     this.hurt = 0
@@ -114,6 +126,7 @@ export class Play extends Phaser.Scene {
     this.shotsFired = 0
     this.shootWait = 0
     this.rangeLeft = LEVEL_FOUR_SEC
+    this.rangeTotal = LEVEL_FOUR_SEC
     this.rangeShown = LEVEL_FOUR_SEC
     this.rangeRound = 1
     this.rangeTimed = false
@@ -127,6 +140,8 @@ export class Play extends Phaser.Scene {
     this.boardLeft = BOARD_SEC
     this.boardShown = BOARD_SEC
     this.mountLeft = 0
+    this.wasHopping = false
+    this.pendingLandScore = 0
     releaseInput()
 
     this.cameras.main.setBackgroundColor('#e7c78a')
@@ -145,19 +160,28 @@ export class Play extends Phaser.Scene {
       onTogglePause: () => this.togglePause(),
       onFront: () => this.goFront(),
       onJumpLevel: (level) => this.jumpToLevel(level),
+      onForceGold: () => this.forceGoldNow(),
     })
-    this.events.once('shutdown', () => releaseInput())
+    this.events.once('shutdown', () => {
+      releaseInput()
+      stopMusic()
+    })
     if (this.jumpStart) {
       const level = this.jumpStart
       this.jumpStart = null
       this.jumpToLevel(level)
       return
     }
-    saveProgress({ lastLevel: 1 })
     this.showingLevel = true
     this.paused = true
-    showLevel('Level 1', 'all aboard!')
+    showLevel('Level 1', 'All Aboard!')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.finishLevelOne())
+  }
+
+  private syncLevelMusic() {
+    if (this.level === 1 || this.level === 2 || this.level === 3) playMusic(this, 'music-1')
+    else if (this.level === 4 || this.level === 5 || this.level === 7) playMusic(this, 'music-2')
+    else stopMusic()
   }
 
   private finishLevelOne() {
@@ -166,6 +190,8 @@ export class Play extends Phaser.Scene {
     this.paused = false
     hideLevel()
     showPlay(true)
+    this.syncLevelMusic()
+    this.player.startRunning()
     showHint('Chase the train.')
   }
 
@@ -241,29 +267,46 @@ export class Play extends Phaser.Scene {
     }
 
     const passed = this.bullets.collectPassed(this.player.y)
-    if (passed > 0) this.addScore(passed * 5)
+    // Level 1 scores on landing, not for dodging bullets.
+    if (passed > 0 && this.level !== 1) this.addScore(passed * 5)
 
     const cleared = this.train.collectCleared(this.player.y)
     if (cleared > 0) {
       this.gaps += cleared
-      this.addScore(cleared * 5)
-      this.popup('Nice!')
-      this.burst(this.player.x, this.player.y - 20, 0xffe14a, 8)
-      announce(`Cleared a gap. Score ${this.score}.`)
+      if (this.level === 1) {
+        // Hold the points until the hop lands on the next car.
+        if (this.player.hopping) this.pendingLandScore += cleared * 5
+        else this.scoreLand(cleared * 5)
+      } else {
+        this.addScore(cleared * 5)
+        this.popup('Nice!')
+        this.burst(this.player.x, this.player.y - 20, 0xffe14a, 8)
+        announce(`Cleared a gap. Score ${this.score}.`)
+      }
     }
+
+    if (this.level === 1 && this.wasHopping && !this.player.hopping && grounded && this.pendingLandScore > 0) {
+      this.scoreLand(this.pendingLandScore)
+      this.pendingLandScore = 0
+    }
+    this.wasHopping = this.player.hopping
 
     if (this.pendingLevel > 0) {
       this.startLevelUp()
       return
     }
 
+    if (this.train.tickKits(this.player.x, this.player.y)) {
+      this.lives = Math.min(LIVES, Math.round((this.lives + 1) * 2) / 2)
+      setLives(this.lives)
+      this.popup('Heal!')
+      announce(`Med kit. ${livesLeft(this.lives)}`)
+    }
+    if (this.train.tickGold(this.player.x, this.player.y)) {
+      this.collectGold()
+      return
+    }
     if (this.level === 3 || this.level === 5 || this.level === 7) {
-      if (this.train.tickKits(this.player.x, this.player.y)) {
-        this.lives = Math.min(LIVES, Math.round((this.lives + 1) * 2) / 2)
-        setLives(this.lives)
-        this.popup('Heal!')
-        announce(`Med kit. ${livesLeft(this.lives)}`)
-      }
       const blasted = this.train.tickBombs(dt, scroll, this.player.x, this.player.y, this.reduced)
       if (blasted && this.hurt <= 0) {
         this.lives = Math.max(0, this.lives - 1)
@@ -290,12 +333,14 @@ export class Play extends Phaser.Scene {
   }
 
   /**
-   * Level 2 and Level 7 bullets outrun a Level 1 bullet by the same amount.
-   * Level 2's faster train is taken out so the bullet itself is only a little quicker.
+   * Faster train levels get a bit more bullet speed; train bonus is subtracted
+   * so the shot itself only feels a little quicker than Level 1.
    */
   private bulletExtra(scroll: number, gapsForSpeed: number) {
     const calm = scrollSpeed(gapsForSpeed, 1)
-    if (this.level === 2 || this.level === 7) return BULLET_EXTRA_SPEED + FAST_BULLET_BONUS - (scroll - calm)
+    if (this.level === 2 || this.level === 5 || this.level === 7) {
+      return BULLET_EXTRA_SPEED + FAST_BULLET_BONUS - (scroll - calm)
+    }
     return BULLET_EXTRA_SPEED
   }
 
@@ -383,8 +428,13 @@ export class Play extends Phaser.Scene {
     this.phase = 'play'
     this.hinted = true
     this.coyote = COYOTE_SEC
-    showHint('Dodge left and right. Jump the gaps. Stay on the roof.')
-    announce('You jumped on. Three lives. A bullet costs one. Falling off the train costs all three.')
+    this.levelBaseScore = this.score
+    this.train.beginKits(2, playerY())
+    if (this.train.beginGold(playerY())) announce('Legendary gold bar ahead on the roof.')
+    showHint('Jump the gaps. Land for 5 points. A bullet costs 5 points and a life.')
+    announce(
+      'You jumped on. Three lives. Land after a gap for 5 points. A bullet costs 5 points and one life. Falling off the train costs all three.',
+    )
     this.time.delayedCall(5000, () => this.dismissHint())
   }
 
@@ -392,7 +442,7 @@ export class Play extends Phaser.Scene {
     this.spawnTimer -= dt
     if (this.spawnTimer > 0) return
 
-    const fast = this.level === 2 || this.level === 7
+    const fast = this.level === 2 || this.level === 5 || this.level === 7
     const tension = Phaser.Math.Clamp(this.stretchGaps() / 12, 0, 1)
     const interval = Phaser.Math.Linear(1.05, 0.48, tension)
     this.spawnTimer = fast ? interval * 0.85 : interval
@@ -431,36 +481,36 @@ export class Play extends Phaser.Scene {
     this.score = Math.max(0, this.score + amount)
     setScore(this.score)
     saveProgress({ score: this.score })
-    if (this.level === 1 && previous < LEVEL_TWO_SCORE && this.score >= LEVEL_TWO_SCORE) this.pendingLevel = 2
-    if (this.level === 2 && previous < LEVEL_THREE_SCORE && this.score >= LEVEL_THREE_SCORE) this.pendingLevel = 3
-    if (this.level === 3 && previous < LEVEL_FOUR_SCORE && this.score >= LEVEL_FOUR_SCORE) this.pendingLevel = 4
-    if (this.level === 5 && previous < LEVEL_SIX_SCORE && this.score >= LEVEL_SIX_SCORE) this.pendingLevel = 6
-    if (this.level === 7 && previous < LEVEL_EIGHT_SCORE && this.score >= LEVEL_EIGHT_SCORE) this.pendingLevel = 8
+    const goal = this.levelBaseScore + trainGoal(this.level)
+    if (this.level === 1 && previous < goal && this.score >= goal) this.pendingLevel = 2
+    if (this.level === 2 && previous < goal && this.score >= goal) this.pendingLevel = 3
+    if (this.level === 3 && previous < goal && this.score >= goal) this.pendingLevel = 4
+    if (this.level === 5 && previous < goal && this.score >= goal) this.pendingLevel = 6
+    if (this.level === 7 && previous < goal && this.score >= goal) this.pendingLevel = 8
+  }
+
+  /** Level 1: +5 when the cowboy lands after clearing a gap. */
+  private scoreLand(amount: number) {
+    this.addScore(amount)
+    this.popup('Nice!')
+    this.burst(this.player.x, this.player.y - 20, 0xffe14a, 8)
+    announce(`Landed. Score ${this.score}.`)
   }
 
   private updateRange(dt: number) {
     if (this.ended) return
     if (this.shootWait > 0) this.shootWait = Math.max(0, this.shootWait - dt)
-    if (this.rangeRound < 3 && consumeReload() && !this.gunLoaded) {
-      this.gunLoaded = true
-      setGunLoaded(true)
-      announce('Reloaded.')
-    }
     if (consumeShoot() && this.shootWait <= 0) {
-      if (this.rangeRound < 3 && !this.gunLoaded) {
-        announce('Reload to shoot again.')
-      } else {
-        this.shootWait = 0.32
-        this.player.shoot()
-        const muzzle = this.player.muzzle()
-        this.targets.shoot(muzzle.x, muzzle.y)
-        this.dismissHint()
-        if (this.rangeRound < 3) {
-          this.gunLoaded = false
-          setGunLoaded(false)
-          announce('Reload to shoot again.')
-        }
+      if (chamberBusy() || !fireChamber()) {
+        if (chamberBusy()) announce('Reloading.')
+        return
       }
+      this.shootWait = 0.32
+      this.player.shoot()
+      playGunshot(this)
+      const muzzle = this.player.muzzle()
+      this.targets.shoot(muzzle.x, muzzle.y)
+      this.dismissHint()
     }
 
     const hits = this.targets.update(dt, this.reduced)
@@ -494,10 +544,10 @@ export class Play extends Phaser.Scene {
       this.die('time')
       return
     }
+    setRangeTime(this.rangeLeft / this.rangeTotal)
     const shown = Math.ceil(this.rangeLeft)
     if (shown !== this.rangeShown) {
       this.rangeShown = shown
-      setRangeTime(shown)
       if (shown === 5 || shown === 3) announce(`${shown} seconds left.`)
     }
   }
@@ -519,9 +569,9 @@ export class Play extends Phaser.Scene {
     releaseInput()
     hideHint()
     setShootReady(false)
-    if (round === 2) showLevel('Medium', 'moving targets. 10 seconds')
-    else showLevel('Hard', 'quick targets. 5 seconds')
-    this.time.delayedCall(LEVEL_FOUR_ROUND_MS, () => this.openRangeRound())
+    if (round === 2) showLevel('Medium', 'Moving Targets. 10 Seconds')
+    else showLevel('Hard', 'Quick Targets. 5 Seconds')
+    this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.openRangeRound())
   }
 
   private openRangeRound() {
@@ -532,38 +582,45 @@ export class Play extends Phaser.Scene {
     this.hinted = true
     hideLevel()
     showPlay(false)
-    const mustReload = this.rangeRound < 3
-    this.gunLoaded = !mustReload
-    setShootReady(true, mustReload)
+    this.gunLoaded = true
+    setShootReady(true, false)
     setJumpEnabled(false)
-    setGunLoaded(this.gunLoaded)
+    setGunLoaded(true)
     if (this.rangeRound === 1) {
       this.rangeTimed = false
       this.targets.place('still')
       setRangeTime(null)
-      showHint('Easy. Press Reload, then shoot.')
-      announce('Easy. The targets stay still. Press Reload, then shoot.')
+      showHint('Easy. Space or F to shoot.')
+      announce('Easy. The targets stay still. Press Space or F to shoot. Six shots, then a reload.')
       return
     }
     const seconds = this.rangeRound === 2 ? LEVEL_FOUR_SEC : LEVEL_FOUR_HARD_SEC
     this.rangeTimed = true
     this.rangeLeft = seconds
+    this.rangeTotal = seconds
     this.rangeShown = seconds
     this.targets.place(this.rangeRound === 2 ? 'move' : 'quick')
-    setRangeTime(seconds)
+    setRangeTime(1)
     if (this.rangeRound === 2) {
-      showHint('Medium. Press Reload, then shoot.')
-      announce('Medium. 10 seconds. Press Reload, then shoot. The targets are moving.')
+      showHint('Medium. Space or F to shoot.')
+      announce('Medium. 10 seconds. Press Space or F to shoot.')
       return
     }
-    showHint('Hard. The targets are quick.')
-    announce('Hard. 5 seconds. The targets are quick.')
+    showHint('Hard. Space or F to shoot.')
+    announce('Hard. 5 seconds. Press Space or F to shoot.')
+  }
+
+  private refillLives() {
+    this.lives = LIVES
+    setLives(this.lives)
   }
 
   private startLevelUp() {
     if (this.showingLevel || this.ended) return
     const next = this.pendingLevel
     this.pendingLevel = 0
+    markLevelCleared(this.level as LevelId)
+    this.refillLives()
     if (next === 6 || next === 8) {
       this.ended = true
       releaseInput()
@@ -575,27 +632,33 @@ export class Play extends Phaser.Scene {
     this.paused = true
     releaseInput()
     hideHint()
-    if (next === 7) showLevel('Level 7', 'faster bullets and bombs.')
-    else if (next === 5) showLevel('Level 5', 'bullets and bombs.')
-    else if (next === 4) showLevel('Level 4', 'target practice.')
-    else if (next === 3) showLevel('Level 3', 'bombs away.')
-    else showLevel('Level 2', 'faster bullets.')
+    this.player.stopRunning()
+    if (next === 7) showLevel('Level 5', 'Faster Bullets and Bombs.')
+    else if (next === 5) showLevel('Level 4', 'Bullets and Bombs.')
+    else if (next === 4) showLevel('Target Practice', 'Shoot the targets.')
+    else if (next === 3) showLevel('Level 3', 'Bombs Away.')
+    else showLevel('Level 2', 'Faster Bullets.')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.finishLevelUp(next))
   }
 
   private finishLevelUp(next: number) {
     if (this.ended) return
     this.level = next
+    this.pendingLandScore = 0
+    this.wasHopping = false
+    this.refillLives()
     saveProgress({ lastLevel: next as LevelId })
     this.showingLevel = false
     this.paused = false
     hideLevel()
     showPlay(false)
+    this.syncLevelMusic()
     if (next === 4) {
       this.startLevelFour()
       return
     }
     this.armTrainLevel()
+    this.player.startRunning()
   }
 
   /** Bombs on 3, 5, and 7. Bullets stay off for the bombs-only stretch. */
@@ -604,14 +667,55 @@ export class Play extends Phaser.Scene {
     setShootReady(false)
     this.targets.clear()
     if (this.train.isStill()) this.train.restoreMoving(this.player.y)
+    this.levelBaseScore = this.score
     const bombs = this.level === 3 || this.level === 5 || this.level === 7
     if (this.level === 3) this.bullets.clear()
     if (bombs) {
       this.gapsAtStretch = this.gaps
-      this.train.beginLevelThree(this.player.y, scrollSpeed(0, 1))
+      this.train.beginLevelThree(this.player.y, scrollSpeed(0, this.level))
+    } else {
+      this.train.leaveLevelThree()
+    }
+    const kits =
+      this.level === 1 ? 2 : this.level === 2 || this.level === 3 || this.level === 5 || this.level === 7 ? 5 : 0
+    this.train.beginKits(kits, this.player.y)
+    if (this.train.beginGold(this.player.y)) announce('Legendary gold bar ahead on the roof.')
+  }
+
+  private collectGold() {
+    if (this.ended) return
+    this.addScore(GOLD_POINTS)
+    this.burst(this.player.x, this.player.y - 28, 0xffe14a, 14)
+    this.burst(this.player.x, this.player.y - 28, 0xb44cff, 10)
+    this.popup('+1500!')
+    announce('Legendary gold bar. Plus 1500 points.')
+    saveProgress({ score: this.score, hasGold: true })
+    this.paused = true
+    releaseInput()
+    pauseMusic()
+    this.scene.pause()
+    showGoldFound(() => {
+      if (this.ended) return
+      this.paused = false
+      if (this.scene.isPaused()) this.scene.resume()
+      resumeMusic()
+      showPlay(false)
+      if (this.level === 4) setJumpEnabled(false)
+    })
+  }
+
+  /** Debug/test: put a gold bar on the roof next to you right now. Press G. */
+  private forceGoldNow() {
+    if (this.ended || this.paused || this.showingLevel || this.phase !== 'play') return
+    if (this.level === 4 || this.level === 6 || this.level === 8) {
+      announce('Gold is only on train levels and Keep Riding.')
       return
     }
-    this.train.leaveLevelThree()
+    if (this.train.placeGold(this.player.y)) {
+      announce('Legendary gold bar on your car. Walk into it.')
+    } else {
+      announce('Could not place the gold bar.')
+    }
   }
 
   private dismissHint() {
@@ -643,7 +747,10 @@ export class Play extends Phaser.Scene {
     }
 
     this.level = level
-    saveProgress({ lastLevel: level })
+    this.pendingLandScore = 0
+    this.wasHopping = false
+    this.refillLives()
+    // Replays do not move Continue — only campaign advances update lastLevel.
     const fromRide = this.carryScore !== null && level === 7
     this.score = this.carryScore ?? this.scoreFor(level)
     this.carryScore = null
@@ -655,6 +762,7 @@ export class Play extends Phaser.Scene {
     this.scene.resume()
     hideLevel()
     showPlay(false)
+    this.syncLevelMusic()
 
     if (level === 4) {
       this.startLevelFour()
@@ -665,18 +773,22 @@ export class Play extends Phaser.Scene {
     if (fromRide) {
       this.showingLevel = true
       this.paused = true
-      showLevel('Level 7', 'faster bullets and bombs.')
+      this.player.stopRunning()
+      showLevel('Level 5', 'Faster Bullets and Bombs.')
       this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => {
         if (this.ended) return
         this.showingLevel = false
         this.paused = false
         hideLevel()
         showPlay(false)
+        this.player.startRunning()
       })
       return
     }
-    showHint(`Level ${level}`)
-    announce(`Level ${level}.`)
+    this.player.startRunning()
+    const label = levelLabel(level)
+    showHint(label)
+    announce(`${label}.`)
     this.time.delayedCall(2500, () => this.dismissHint())
   }
 
@@ -699,16 +811,25 @@ export class Play extends Phaser.Scene {
 
   private togglePause() {
     if (this.ended || this.showingLevel) return
-    this.paused = !this.paused
-    if (this.paused) {
+    if (!document.getElementById('gold-card')?.hidden) return
+    if (!this.paused) {
+      this.paused = true
       releaseInput()
+      pauseMusic()
       this.scene.pause()
       showPaused()
-    } else {
+      return
+    }
+    this.showingLevel = true
+    showResumeCountdown(() => {
+      if (this.ended) return
+      this.showingLevel = false
+      this.paused = false
       this.scene.resume()
+      resumeMusic()
       showPlay(false)
       if (this.level === 4) setJumpEnabled(false)
-    }
+    })
   }
 
   private die(reason: FailReason) {

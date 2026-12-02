@@ -1,8 +1,9 @@
 import Phaser from 'phaser'
 import { GAME_HEIGHT, GAME_WIDTH, LEVEL_TWO_PAUSE_MS } from '../config'
 import { BULLET_SCALE } from '../graphics/gearSprites'
-import { paintSideDesert } from '../graphics/sideDesert'
-import { consumeJump, consumeReload, consumeShoot } from '../controls'
+import { pauseMusic, playGunshot, playMusic, resumeMusic, stopMusic } from '../audio'
+import { chamberBusy, fireChamber } from '../chamber'
+import { consumeJump, consumeShoot } from '../controls'
 import {
   announce,
   hideHint,
@@ -13,6 +14,7 @@ import {
   saveProgress,
   resetFront,
   type LevelId,
+  markLevelCleared,
   setBanditLives,
   setGunLoaded,
   setHandlers,
@@ -23,11 +25,17 @@ import {
   showDuelEnd,
   showLevel,
   showPaused,
+  showResumeCountdown,
 } from '../ui'
 
 const FIELD = 720
 const ZOOM = GAME_WIDTH / FIELD
-const GROUND = (GAME_HEIGHT - 260) / ZOOM
+const VIEW_TOP = (GAME_HEIGHT / 2) * (1 / ZOOM - 1)
+const VIEW_H = GAME_HEIGHT / ZOOM
+/** Top of the dirt walkway in duel-bg (share of the image height). */
+const GROUND_RATIO = 0.56
+/** World Y of the walkway; camera worldView starts at (0,0) after the zoom scroll. */
+const GROUND = VIEW_H * GROUND_RATIO + 20
 const YOU_X = 80
 const BANDIT_X = FIELD - 90
 const HOP_MS = 860
@@ -93,7 +101,7 @@ export class Duel extends Phaser.Scene {
     this.paused = true
     this.showingLevel = true
     this.hinted = true
-    this.gunLoaded = false
+    this.gunLoaded = true
     this.shootWait = 0
     saveProgress({ lastLevel: 8 })
     this.youLives = YOU_LIVES
@@ -107,9 +115,9 @@ export class Duel extends Phaser.Scene {
     this.recover = 0
     this.shots = []
 
-    this.cameras.main.setBackgroundColor('#7eb6d6')
+    this.cameras.main.setBackgroundColor('#2a1030')
     this.cameras.main.setZoom(ZOOM)
-    this.cameras.main.setScroll((GAME_WIDTH / 2) * (1 / ZOOM - 1), (GAME_HEIGHT / 2) * (1 / ZOOM - 1))
+    this.cameras.main.setScroll((GAME_WIDTH / 2) * (1 / ZOOM - 1), VIEW_TOP)
     this.paintDesert()
 
     this.youShadow = this.add.image(YOU_X, GROUND, 'shadow').setDepth(4).setScale(0.82)
@@ -126,8 +134,11 @@ export class Duel extends Phaser.Scene {
       onFront: () => this.goFront(),
       onJumpLevel: (level) => this.jumpFromPause(level),
     })
-    this.events.once('shutdown', () => releaseInput())
-    showLevel('Level 8', 'the final draw. kill the bandit')
+    this.events.once('shutdown', () => {
+      releaseInput()
+      stopMusic()
+    })
+    showLevel('The Final Draw', 'Kill the Bandit.')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.beginDuel())
   }
 
@@ -137,7 +148,8 @@ export class Duel extends Phaser.Scene {
     this.paused = false
     hideLevel()
     showDuel(true)
-    setGunLoaded(false)
+    setGunLoaded(true)
+    playMusic(this, 'music-duel')
   }
 
   update(_time: number, delta: number) {
@@ -145,21 +157,14 @@ export class Duel extends Phaser.Scene {
     const dt = Math.min(delta, 32) / 1000
     if (this.shootWait > 0) this.shootWait = Math.max(0, this.shootWait - dt)
 
-    if (consumeReload() && !this.gunLoaded) {
-      this.gunLoaded = true
-      setGunLoaded(true)
-      announce('Reloaded.')
-      this.dismissHint()
-    }
     if (consumeShoot() && this.shootWait <= 0) {
-      if (!this.gunLoaded) announce('Reload to shoot again.')
-      else {
-        this.shootWait = 0.28
-        this.fire('you')
-        this.gunLoaded = false
-        setGunLoaded(false)
-        this.dismissHint()
+      if (chamberBusy() || !fireChamber()) {
+        if (chamberBusy()) announce('Reloading.')
+        return
       }
+      this.shootWait = 0.28
+      this.fire('you')
+      this.dismissHint()
     }
     if (consumeJump() && this.hopLeft <= 0) {
       this.hopLeft = HOP_MS
@@ -207,6 +212,7 @@ export class Duel extends Phaser.Scene {
 
   private fire(from: 'you' | 'bandit') {
     if (this.ended) return
+    playGunshot(this)
     const goingRight = from === 'you'
     const x = goingRight ? YOU_X + YOU_MUZZLE_X : BANDIT_X - BANDIT_MUZZLE_X
     const y = goingRight ? GROUND - YOU_MUZZLE_Y : GROUND - BANDIT_MUZZLE_Y
@@ -290,7 +296,13 @@ export class Duel extends Phaser.Scene {
   }
 
   private paintDesert() {
-    paintSideDesert(this, { width: FIELD, ground: GROUND, bottom: GAME_HEIGHT / ZOOM })
+    // Camera zoom scroll puts worldView at (0,0)..(viewW,VIEW_H). Pin the bg there.
+    const viewW = GAME_WIDTH / ZOOM
+    this.add
+      .image(viewW / 2, VIEW_H / 2, 'duel-bg')
+      .setDisplaySize(viewW, VIEW_H)
+      .setDepth(0)
+      .setScrollFactor(1)
   }
 
   private placeFighters() {
@@ -315,6 +327,7 @@ export class Duel extends Phaser.Scene {
     hideHint()
     setShootReady(false)
     this.aimMark.setVisible(false)
+    if (reason === 'duel') markLevelCleared(8)
     showDuelEnd(reason === 'duel' ? 'win' : 'lose')
     publishScore(this.score)
     setHandlers({
@@ -351,15 +364,23 @@ export class Duel extends Phaser.Scene {
 
   private togglePause() {
     if (this.ended || this.showingLevel) return
-    this.paused = !this.paused
-    if (this.paused) {
+    if (!this.paused) {
+      this.paused = true
       releaseInput()
+      pauseMusic()
       this.scene.pause()
       showPaused()
-    } else {
+      return
+    }
+    this.showingLevel = true
+    showResumeCountdown(() => {
+      if (this.ended) return
+      this.showingLevel = false
+      this.paused = false
       this.scene.resume()
+      resumeMusic()
       showDuel(false)
       setGunLoaded(this.gunLoaded)
-    }
+    })
   }
 }

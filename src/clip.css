@@ -39,14 +39,14 @@ main {
 
 .walker {
   position: absolute;
-  bottom: 22%;
-  left: 11%;
-  height: 28%;
-  width: auto;
-  aspect-ratio: 128 / 232;
+  top: 0;
+  left: 0;
   image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
   image-rendering: crisp-edges;
+  -ms-interpolation-mode: nearest-neighbor;
   pointer-events: none;
+  will-change: transform;
 }
 
 a {

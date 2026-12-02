@@ -8,6 +8,18 @@ function db() {
   return neon(url)
 }
 
+let schemaReady = false
+
+async function ensureSchema() {
+  if (schemaReady) return
+  const sql = db()
+  await sql`
+    ALTER TABLE players
+    ADD COLUMN IF NOT EXISTS has_gold boolean NOT NULL DEFAULT false
+  `
+  schemaReady = true
+}
+
 export function cleanName(value) {
   if (typeof value !== 'string') return null
   const name = value.trim().replace(/\s+/g, ' ')
@@ -36,21 +48,23 @@ function asPlayer(row) {
     name: String(row.name),
     score: Number(row.score),
     lastLevel: Number(row.last_level),
+    hasGold: Boolean(row.has_gold),
   }
 }
 
 export async function signIn(name) {
+  await ensureSchema()
   const sql = db()
   const key = nameKey(name)
   const inserted = await sql`
     INSERT INTO players (name, name_key)
     VALUES (${name}, ${key})
     ON CONFLICT (name_key) DO NOTHING
-    RETURNING name, score::int AS score, last_level::int AS last_level
+    RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
   `
   if (inserted.length > 0) return { player: asPlayer(inserted[0]), created: true }
   const existing = await sql`
-    SELECT name, score::int AS score, last_level::int AS last_level
+    SELECT name, score::int AS score, last_level::int AS last_level, has_gold
     FROM players
     WHERE name_key = ${key}
   `
@@ -58,40 +72,77 @@ export async function signIn(name) {
   return { player: asPlayer(existing[0]), created: false }
 }
 
-export async function savePlayer(name, score, lastLevel) {
+export async function savePlayer(name, score, lastLevel, hasGold) {
+  await ensureSchema()
   const sql = db()
   const key = nameKey(name)
-  if (score === null && lastLevel === null) return null
+  if (score === null && lastLevel === null && !hasGold) return null
   let rows
-  if (score !== null && lastLevel !== null) {
+  if (score !== null && lastLevel !== null && hasGold) {
+    rows = await sql`
+      UPDATE players
+      SET score = GREATEST(score, ${score}),
+          last_level = ${lastLevel},
+          has_gold = true,
+          updated_at = now()
+      WHERE name_key = ${key}
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
+    `
+  } else if (score !== null && hasGold) {
+    rows = await sql`
+      UPDATE players
+      SET score = GREATEST(score, ${score}),
+          has_gold = true,
+          updated_at = now()
+      WHERE name_key = ${key}
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
+    `
+  } else if (lastLevel !== null && hasGold) {
+    rows = await sql`
+      UPDATE players
+      SET last_level = ${lastLevel},
+          has_gold = true,
+          updated_at = now()
+      WHERE name_key = ${key}
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
+    `
+  } else if (hasGold) {
+    rows = await sql`
+      UPDATE players
+      SET has_gold = true, updated_at = now()
+      WHERE name_key = ${key}
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
+    `
+  } else if (score !== null && lastLevel !== null) {
     rows = await sql`
       UPDATE players
       SET score = GREATEST(score, ${score}), last_level = ${lastLevel}, updated_at = now()
       WHERE name_key = ${key}
-      RETURNING name, score::int AS score, last_level::int AS last_level
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
     `
   } else if (score !== null) {
     rows = await sql`
       UPDATE players
       SET score = GREATEST(score, ${score}), updated_at = now()
       WHERE name_key = ${key}
-      RETURNING name, score::int AS score, last_level::int AS last_level
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
     `
   } else {
     rows = await sql`
       UPDATE players
       SET last_level = ${lastLevel}, updated_at = now()
       WHERE name_key = ${key}
-      RETURNING name, score::int AS score, last_level::int AS last_level
+      RETURNING name, score::int AS score, last_level::int AS last_level, has_gold
     `
   }
   return rows.length ? asPlayer(rows[0]) : null
 }
 
 export async function rankedPlayers() {
+  await ensureSchema()
   const sql = db()
   const rows = await sql`
-    SELECT name, score::int AS score, last_level::int AS last_level
+    SELECT name, score::int AS score, last_level::int AS last_level, has_gold
     FROM players
     ORDER BY score DESC, name ASC
   `
@@ -111,12 +162,18 @@ export async function handleApi(path, method, body) {
   if ((path === '/api/progress' || path === '/api/scores') && method === 'POST') {
     const hasScore = data.score !== undefined
     const hasLevel = data.lastLevel !== undefined
+    const hasGold = data.hasGold === true
     const score = hasScore ? cleanScore(data.score) : null
     const lastLevel = hasLevel ? cleanLevel(data.lastLevel) : null
-    if (!name || (!hasScore && !hasLevel) || (hasScore && score === null) || (hasLevel && lastLevel === null)) {
+    if (
+      !name ||
+      (!hasScore && !hasLevel && !hasGold) ||
+      (hasScore && score === null) ||
+      (hasLevel && lastLevel === null)
+    ) {
       return { status: 400, body: { error: 'That progress could not be saved.' } }
     }
-    const player = await savePlayer(name, score, lastLevel)
+    const player = await savePlayer(name, score, lastLevel, hasGold)
     if (!player) return { status: 404, body: { error: 'That name is not on the scoreboard.' } }
     return { status: 200, body: { player, scores: await rankedPlayers() } }
   }

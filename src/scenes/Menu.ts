@@ -1,7 +1,16 @@
 import Phaser from 'phaser'
 import { Desert } from '../objects/Desert'
 import { Train } from '../objects/Train'
-import { continueLevel, continueScore, markReady, openFront, saveProgress, setHandlers, type LevelId } from '../ui'
+import {
+  clearLevelProgress,
+  continueLevel,
+  continueScore,
+  markReady,
+  openFront,
+  saveProgress,
+  setHandlers,
+  type LevelId,
+} from '../ui'
 
 export class Menu extends Phaser.Scene {
   private desert?: Desert
@@ -28,6 +37,7 @@ export class Menu extends Phaser.Scene {
     setHandlers({
       onPlay: () => startLevel(continueLevel()),
       onRestart: () => {
+        clearLevelProgress()
         saveProgress({ lastLevel: 1 })
         this.scene.start('Play')
       },

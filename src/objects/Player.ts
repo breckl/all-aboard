@@ -30,7 +30,7 @@ export class Player {
     this.sprite.on('animationcomplete-cowboy-shoot', () => {
       if (this.aiming && !this.sprite.anims.isPlaying) this.sprite.setFrame(0)
     })
-    if (!prefersReducedMotion()) this.sprite.play('cowboy-run')
+    // Stay still until the level countdown finishes.
     this.place()
   }
 
@@ -42,13 +42,25 @@ export class Player {
     this.place()
   }
 
-  /** Side-view run used on the moving train. */
+  /** Side-view run pose on the train (animation starts via startRunning). */
   run() {
-    if (!this.aiming) return
     this.aiming = false
     this.sprite.anims.stop()
     this.sprite.setTexture('cowboy-run', 0).setOrigin(0.5, RUN_ORIGIN_Y)
-    if (!prefersReducedMotion()) this.sprite.play('cowboy-run')
+    this.place()
+  }
+
+  /** Begin the run cycle after a level intro countdown. */
+  startRunning() {
+    if (this.aiming || prefersReducedMotion()) return
+    this.sprite.play('cowboy-run')
+  }
+
+  /** Freeze on a still frame during level intros. */
+  stopRunning() {
+    if (this.aiming) return
+    this.sprite.anims.stop()
+    this.sprite.setTexture('cowboy-run', 0).setOrigin(0.5, RUN_ORIGIN_Y)
     this.place()
   }
 
@@ -71,6 +83,7 @@ export class Player {
     if (!this.alive || this.hopping) return false
     this.hopping = true
     this.hopLeft = HOP_MS
+    this.freezeRun()
     return true
   }
 
@@ -79,6 +92,7 @@ export class Player {
     if (!this.alive) return
     this.hopping = true
     this.hopLeft = HOP_MS
+    this.freezeRun()
   }
 
   setY(y: number) {
@@ -105,6 +119,7 @@ export class Player {
         this.hopping = false
         this.lift = 0
         this.squash = 0.8
+        this.resumeRun()
       }
     }
 
@@ -118,16 +133,32 @@ export class Player {
     const feet = this.y - rise + 22
     this.sprite.setPosition(this.x, feet)
     const scale = this.aiming ? SHOOT_SCALE : RUN_SCALE
-    const wide = scale * (1 + (1 - this.squash) * 0.12)
-    this.sprite.setScale(wide, scale * this.squash)
+    // Grow with hop height so the jump reads clearly (feet stay planted via origin).
+    const hopGrow = 1 + (rise / HOP_LIFT) * JUMP_SCALE_BOOST
+    const wide = scale * (1 + (1 - this.squash) * 0.12) * hopGrow
+    this.sprite.setScale(wide, scale * this.squash * hopGrow)
     const shadowScale = 1 - (rise / HOP_LIFT) * 0.6
     this.shadow.setPosition(this.x, feet + 6)
     this.shadow.setScale(shadowScale, shadowScale * 0.9)
+  }
+
+  /** Hold the current run frame so the legs stop mid-air. */
+  private freezeRun() {
+    if (this.aiming || prefersReducedMotion()) return
+    if (this.sprite.anims.isPlaying) this.sprite.anims.pause()
+  }
+
+  private resumeRun() {
+    if (this.aiming || prefersReducedMotion()) return
+    if (this.sprite.anims.isPaused) this.sprite.anims.resume()
+    else this.sprite.play('cowboy-run', true)
   }
 }
 
 const RUN_SCALE = 0.62
 const RUN_ORIGIN_Y = 0.965
+/** Extra size at the top of a train hop — timing unchanged, only the draw scale. */
+const JUMP_SCALE_BOOST = 0.38
 /** Top-down sheet is taller because the muzzle flash sits above the hat. */
 const SHOOT_SCALE = 0.5
 const SHOOT_ORIGIN_Y = 368 / 376

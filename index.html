@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#d7b57a" />
-    <title>Roof Run</title>
+    <meta name="theme-color" content="#1c140c" />
+    <title>All Aboard</title>
   </head>
   <body>
     <div id="app">
@@ -60,7 +60,32 @@
               </span>
             </p>
           </div>
+          <div
+            id="ride-progress"
+            class="ride-progress"
+            hidden
+            role="meter"
+            aria-label="Obstacles cleared"
+            aria-valuemin="0"
+            aria-valuemax="20"
+            aria-valuenow="0"
+          >
+            <div id="ride-progress-fill" class="ride-progress-fill"></div>
+          </div>
           <button type="button" id="pause-btn" hidden aria-pressed="false">Pause</button>
+        </div>
+
+        <div
+          id="range-bar"
+          class="range-bar"
+          hidden
+          role="meter"
+          aria-label="Time left"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="100"
+        >
+          <div id="range-bar-fill" class="range-bar-fill"></div>
         </div>
 
         <p id="hint" class="hint" hidden>Dodge left and right. Jump the gaps. Stay on the roof.</p>
@@ -106,9 +131,9 @@
           <section id="menu-minigames" class="minigames" hidden aria-labelledby="menu-minigames-label">
             <h2 id="menu-minigames-label">Minigames</h2>
             <div class="level-jumps" role="group" aria-labelledby="menu-minigames-label">
-              <button type="button" id="menu-level-4" class="secondary">Shooting range</button>
-              <button type="button" id="menu-level-6" class="secondary">Horse runner</button>
-              <button type="button" id="menu-level-8" class="secondary">Wanted bandit</button>
+              <button type="button" id="menu-level-4" class="secondary">Target Practice</button>
+              <button type="button" id="menu-level-6" class="secondary">Keep Riding</button>
+              <button type="button" id="menu-level-8" class="secondary">The Final Draw</button>
             </div>
           </section>
         </section>
@@ -132,6 +157,25 @@
           </div>
         </section>
 
+        <section
+          id="gold-card"
+          class="level-code"
+          hidden
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gold-title"
+          aria-describedby="gold-detail"
+        >
+          <div class="card level-code-card gold-card">
+            <img id="gold-card-art" class="gold-card-art" alt="" />
+            <h2 id="gold-title" tabindex="-1">Congratulations</h2>
+            <p id="gold-detail">
+              Congratulations you earned a 5% chance gold bar your score will be added with +1500 points.
+            </p>
+            <button type="button" id="gold-continue" class="secondary">Continue</button>
+          </div>
+        </section>
+
         <section id="pause-card" class="card" hidden aria-labelledby="pause-title">
           <h2 id="pause-title">Paused</h2>
           <button type="button" id="resume-btn" class="secondary">Resume</button>
@@ -141,11 +185,11 @@
             <button type="button" id="jump-level-1" class="secondary" aria-label="Jump to Level 1">Level 1</button>
             <button type="button" id="jump-level-2" class="secondary" aria-label="Jump to Level 2">Level 2</button>
             <button type="button" id="jump-level-3" class="secondary" aria-label="Jump to Level 3">Level 3</button>
-            <button type="button" id="jump-level-4" class="secondary" aria-label="Jump to Level 4">Level 4</button>
-            <button type="button" id="jump-level-5" class="secondary" aria-label="Jump to Level 5">Level 5</button>
-            <button type="button" id="jump-level-6" class="secondary" aria-label="Jump to Level 6">Level 6</button>
-            <button type="button" id="jump-level-7" class="secondary" aria-label="Jump to Level 7">Level 7</button>
-            <button type="button" id="jump-level-8" class="secondary" aria-label="Jump to Level 8">Level 8</button>
+            <button type="button" id="jump-level-4" class="secondary" aria-label="Jump to Target Practice">Target Practice</button>
+            <button type="button" id="jump-level-5" class="secondary" aria-label="Jump to Level 4">Level 4</button>
+            <button type="button" id="jump-level-6" class="secondary" aria-label="Jump to Keep Riding">Keep Riding</button>
+            <button type="button" id="jump-level-7" class="secondary" aria-label="Jump to Level 5">Level 5</button>
+            <button type="button" id="jump-level-8" class="secondary" aria-label="Jump to The Final Draw">The Final Draw</button>
           </div>
         </section>
 
@@ -166,6 +210,7 @@
         <section id="level-card" class="card" hidden role="dialog" aria-modal="true" aria-labelledby="level-title" aria-describedby="level-detail">
           <h2 id="level-title" tabindex="-1">Level 2</h2>
           <p id="level-detail">quicker, and faster bullets</p>
+          <p id="level-countdown" class="level-countdown" aria-live="assertive" hidden></p>
           <figure id="wanted" class="wanted" hidden>
             <p class="wanted-star" aria-hidden="true">★</p>
             <figcaption class="wanted-title">WANTED</figcaption>
@@ -231,17 +276,24 @@
           </div>
         </section>
 
-        <p id="shoot-hint" class="shoot-hint" hidden>
-          <span id="shoot-label">F to shoot</span>
-          <span id="range-time">10 seconds</span>
-        </p>
-
         <div id="controls" class="controls" hidden>
-          <button type="button" id="btn-left" aria-keyshortcuts="ArrowLeft">Left</button>
-          <button type="button" id="btn-right" aria-keyshortcuts="ArrowRight">Right</button>
-          <button type="button" id="btn-jump" aria-keyshortcuts="Space">Jump</button>
-          <button type="button" id="btn-shoot" hidden aria-keyshortcuts="F">Shoot</button>
-          <button type="button" id="btn-reload" hidden aria-keyshortcuts="R">Reload</button>
+          <div class="control-side control-left">
+            <button type="button" id="btn-fire-left" class="btn-fire" hidden aria-keyshortcuts="F" aria-label="Fire">Fire</button>
+            <button type="button" id="btn-jump-left" class="btn-jump" aria-keyshortcuts="Space" aria-label="Jump">Jump</button>
+            <button type="button" id="btn-left" aria-keyshortcuts="ArrowLeft" aria-label="Left">←</button>
+          </div>
+          <div class="control-center">
+            <div id="cylinder-hud" class="cylinder-hud" hidden aria-hidden="true">
+              <div id="cylinder-spin" class="cylinder-spin"></div>
+            </div>
+            <button type="button" id="btn-shoot" hidden aria-keyshortcuts="F">Shoot</button>
+            <button type="button" id="btn-reload" hidden aria-keyshortcuts="R">Reload</button>
+          </div>
+          <div class="control-side control-right">
+            <button type="button" id="btn-fire-right" class="btn-fire" hidden aria-keyshortcuts="F" aria-label="Fire">Fire</button>
+            <button type="button" id="btn-jump-right" class="btn-jump" aria-keyshortcuts="Space" aria-label="Jump">Jump</button>
+            <button type="button" id="btn-right" aria-keyshortcuts="ArrowRight" aria-label="Right">→</button>
+          </div>
         </div>
 
         <p id="live" class="sr-only" aria-live="polite"></p>

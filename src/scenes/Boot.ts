@@ -5,10 +5,16 @@ import cowboyRun from '../assets/cowboy-run.png'
 import cowboyShoot from '../assets/cowboy-shoot.png'
 import desertSheet from '../assets/desert-props.png'
 import gearSheet from '../assets/gear-sheet.png'
+import gunshot from '../assets/gunshot.mp3'
+import music1 from '../assets/music-1.mp3'
+import music2 from '../assets/music-2.mp3'
+import musicDuel from '../assets/music-duel.mp3'
 import horseRun from '../assets/horse-run.png'
 import rideButtes from '../assets/ride-buttes.png'
 import rideSky from '../assets/ride-sky.jpg'
 import sand from '../assets/sand.jpg'
+import duelBg from '../assets/duel-bg.jpg'
+import goldBar from '../assets/gold-bar.png'
 import { DESERT_PROPS } from '../graphics/desertProps'
 import { GEAR_SPRITES } from '../graphics/gearSprites'
 import { paintTextures } from '../graphics/textures'
@@ -29,6 +35,12 @@ export class Boot extends Phaser.Scene {
     this.load.image('sand', sand)
     this.load.image('ride-sky', rideSky)
     this.load.image('ride-buttes', rideButtes)
+    this.load.image('duel-bg', duelBg)
+    this.load.image('gold-bar', goldBar)
+    this.load.audio('gunshot', gunshot)
+    this.load.audio('music-1', music1)
+    this.load.audio('music-2', music2)
+    this.load.audio('music-duel', musicDuel)
   }
 
   create() {
@@ -46,7 +58,7 @@ export class Boot extends Phaser.Scene {
       started = true
       try {
         paintTextures(this)
-        for (const key of ['sand', 'ride-sky', 'ride-buttes', 'gunman', 'bandit', 'cowboy-run', 'cowboy-shoot', 'horse-run', 'medkit', 'bomb', 'bullet']) {
+        for (const key of ['sand', 'ride-sky', 'ride-buttes', 'gunman', 'bandit', 'cowboy-run', 'cowboy-shoot', 'horse-run', 'medkit', 'bomb', 'bullet', 'gold-bar']) {
           if (this.textures.exists(key)) {
             this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST)
           }
@@ -54,9 +66,10 @@ export class Boot extends Phaser.Scene {
         if (this.textures.exists('cowboy-run') && !this.anims.exists('cowboy-run')) {
           this.anims.create({
             key: 'cowboy-run',
-            frames: this.anims.generateFrameNumbers('cowboy-run', { start: 0, end: 7 }),
-            frameRate: 12,
+            frames: this.anims.generateFrameNumbers('cowboy-run', { frames: [0, 2] }),
+            frameRate: 8,
             repeat: -1,
+            skipMissedFrames: false,
           })
         }
         if (this.textures.exists('cowboy-shoot') && !this.anims.exists('cowboy-shoot')) {

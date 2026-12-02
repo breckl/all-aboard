@@ -26,9 +26,9 @@ body.fade-walk .stage {
   position: fixed;
   left: 50%;
   top: 42%;
-  width: max(118vw, 118dvh);
+  width: max(110vw, 110dvh);
   height: auto;
-  transform: translate(-50%, -46%);
+  transform: translate(-44%, -46%);
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -40,9 +40,10 @@ body.fade-walk .stage {
   right: 0;
   top: 0;
   bottom: calc(88px + env(safe-area-inset-bottom));
-  width: min(100%, calc((100dvh - 88px - env(safe-area-inset-bottom)) * 0.75));
+  width: min(100%, calc((100dvh - 88px - env(safe-area-inset-bottom)) * 0.48));
   height: calc(100dvh - 88px - env(safe-area-inset-bottom));
   margin-inline: auto;
+  overflow: visible;
 }
 
 #poster {
@@ -56,25 +57,136 @@ body.fade-walk .stage {
   image-rendering: crisp-edges;
 }
 
-#hand {
+.hand {
   position: absolute;
   z-index: 2;
-  top: 18%;
-  right: -68%;
-  width: 64%;
+  top: 38%;
+  left: 0;
+  opacity: 0;
+  visibility: hidden;
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  -ms-interpolation-mode: nearest-neighbor;
+  pointer-events: none;
+  will-change: transform;
+  transform: translateX(-210%);
+}
+
+.finale.reach .hand {
+  opacity: 1;
+  visibility: visible;
+}
+
+.finale.yank #snatch {
+  transform: translateX(-115%);
+  transition: transform 0.45s ease-in;
+}
+
+.ranch {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px calc(96px + env(safe-area-inset-bottom));
+  background: #1c140c;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ranch.show {
+  opacity: 1;
+  transition: opacity 0.8s ease;
+}
+
+.ranch.show.fade-out {
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.blackout {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.blackout.show {
+  opacity: 1;
+}
+
+.studio-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  width: min(92%, 720px);
+  opacity: 0;
+}
+
+.studio-credit {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 clamp(-56px, -8vw, -40px);
+  color: #f0e2c4;
+  font-family: "Rye", "Trebuchet MS", sans-serif;
+  font-size: clamp(22px, 4vw, 34px);
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.blackout img {
+  display: block;
+  width: 100%;
   height: auto;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-.finale.reach #hand {
-  right: -2%;
-  transition: right 0.32s ease-out;
+.blackout.show.logo .studio-mark {
+  opacity: 1;
 }
 
-.finale.yank #snatch {
-  transform: translateX(115%);
-  transition: transform 0.45s ease-in;
+.blackout.show.logo-out .studio-mark {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.ranch-stage {
+  position: relative;
+  width: min(100%, 1200px, calc((100dvh - 140px - env(safe-area-inset-bottom)) * 3));
+  overflow: hidden;
+}
+
+.ranch-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.mount {
+  position: absolute;
+  left: 0;
+  bottom: 6%;
+  width: 22%;
+  height: auto;
+  aspect-ratio: 224 / 184;
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+  will-change: transform;
+  transform: translateX(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -83,7 +195,10 @@ body.fade-walk .stage {
   .finale.end,
   body.fade-walk .stage,
   #snatch,
-  #hand {
+  .ranch,
+  .ranch.show,
+  .ranch.show.fade-out,
+  .blackout.show.logo-out .studio-mark {
     transition: none;
   }
 }

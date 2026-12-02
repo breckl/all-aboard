@@ -1,4 +1,6 @@
 import Phaser from 'phaser'
+import goldBarArt from './assets/gold-bar.png'
+import { hideChamber, initChamber, showChamber } from './chamber'
 import { controls, queueJump, queueReload, queueShoot, releaseHeld } from './controls'
 
 export type FailReason =
@@ -24,12 +26,37 @@ type Handlers = {
   onTogglePause?: () => void
   onFront?: () => void
   onJumpLevel?: (level: LevelId) => void
+  onForceGold?: () => void
 }
 
 type Mode = 'welcome' | 'name' | 'menu' | 'play' | 'paused' | 'over' | 'level'
 export type LevelId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
+/** Player-facing name. Train stretches are Level 1–5; minigames use their titles. */
+export function levelLabel(level: LevelId) {
+  switch (level) {
+    case 1:
+      return 'Level 1'
+    case 2:
+      return 'Level 2'
+    case 3:
+      return 'Level 3'
+    case 4:
+      return 'Target Practice'
+    case 5:
+      return 'Level 4'
+    case 6:
+      return 'Keep Riding'
+    case 7:
+      return 'Level 5'
+    case 8:
+      return 'The Final Draw'
+  }
+}
+
 const LEVEL_CODE = 'football forever'
+const CLEARED_KEY = 'all-aboard-cleared'
+const CAMPAIGN: LevelId[] = [1, 2, 3, 4, 5, 6, 7, 8]
 
 const leftIds = new Set<number>()
 const rightIds = new Set<number>()
@@ -41,17 +68,131 @@ const NAME_KEY = 'roof-run-name'
 let riderName = ''
 let riderScore = 0
 let riderLevel: LevelId = 1
+let riderGold = false
 let ready = false
 let boarded = false
+let goldCancel: (() => void) | null = null
 let shootEnabled = false
 let reloadEnabled = false
 let jumpEnabled = true
 let handlers: Handlers = {}
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+let resumeTimer: ReturnType<typeof setTimeout> | null = null
+
+function isAmelia() {
+  return riderName.trim().toLowerCase() === 'amelia'
+}
+
+function clearedStorageKey() {
+  return `${CLEARED_KEY}:${riderName.trim().toLowerCase()}`
+}
+
+function readCleared(): Set<LevelId> {
+  const cleared = new Set<LevelId>()
+  if (!riderName) return cleared
+  try {
+    const raw = localStorage.getItem(clearedStorageKey())
+    if (raw) {
+      for (const value of JSON.parse(raw) as unknown[]) {
+        if (typeof value === 'number' && CAMPAIGN.includes(value as LevelId)) cleared.add(value as LevelId)
+      }
+    }
+  } catch {
+    /* Keep what we inferred from continue progress. */
+  }
+  // Anything before the continue stage was cleared on the way here.
+  const at = CAMPAIGN.indexOf(riderLevel)
+  for (let i = 0; i < at; i++) cleared.add(CAMPAIGN[i])
+  return cleared
+}
+
+function writeCleared(cleared: Set<LevelId>) {
+  if (!riderName) return
+  try {
+    localStorage.setItem(clearedStorageKey(), JSON.stringify([...cleared].sort((a, b) => a - b)))
+  } catch {
+    /* Unlock still works for this visit. */
+  }
+}
+
+export function markLevelCleared(level: LevelId) {
+  const cleared = readCleared()
+  if (cleared.has(level)) return
+  cleared.add(level)
+  writeCleared(cleared)
+  refreshLevelUnlocks()
+}
+
+export function clearLevelProgress() {
+  if (!riderName) return
+  try {
+    localStorage.removeItem(clearedStorageKey())
+  } catch {
+    /* Ignore. */
+  }
+  refreshLevelUnlocks()
+}
+
+export function isLevelUnlocked(_level: LevelId) {
+  return true
+}
+
+function refreshLevelUnlocks() {
+  must('menu-levels-label').hidden = false
+  must('menu-levels').hidden = false
+  must('menu-minigames').hidden = false
+
+  for (const level of CAMPAIGN) {
+    const menuBtn = document.getElementById(`menu-level-${level}`) as HTMLButtonElement | null
+    if (menuBtn) menuBtn.hidden = false
+    const jumpBtn = document.getElementById(`jump-level-${level}`) as HTMLButtonElement | null
+    if (jumpBtn) jumpBtn.hidden = false
+  }
+
+  must('level-jumps-label').hidden = false
+  must('level-jumps').hidden = false
+}
 
 function must<T extends HTMLElement>(id: string) {
   const element = document.getElementById(id)
   if (!element) throw new Error(`Missing #${id}`)
   return element as T
+}
+
+function clearCountdown() {
+  if (countdownTimer !== null) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+  const el = document.getElementById('level-countdown')
+  if (el) {
+    el.hidden = true
+    el.textContent = ''
+  }
+}
+
+function clearResumeTimer() {
+  if (resumeTimer !== null) {
+    clearTimeout(resumeTimer)
+    resumeTimer = null
+  }
+}
+
+/** Visual 5–1 countdown during the level intro pause. */
+function startCountdown(from = 5) {
+  clearCountdown()
+  const el = must<HTMLElement>('level-countdown')
+  let n = from
+  el.hidden = false
+  el.textContent = String(n)
+  countdownTimer = setInterval(() => {
+    n -= 1
+    if (n <= 0) {
+      clearCountdown()
+      return
+    }
+    el.textContent = String(n)
+  }, 1000)
 }
 
 export function setHandlers(next: Handlers) {
@@ -175,6 +316,7 @@ function rememberPlayer(player: BoardRow) {
   riderName = player.name
   riderScore = player.score
   riderLevel = player.lastLevel
+  riderGold = Boolean(player.hasGold)
   try {
     localStorage.setItem(NAME_KEY, player.name)
   } catch {
@@ -212,7 +354,7 @@ async function acceptName() {
     announce(
       data.created
         ? `Hello ${data.player.name}.`
-        : `Welcome back ${data.player.name}. Level ${data.player.lastLevel}.`,
+        : `Welcome back ${data.player.name}. ${levelLabel(data.player.lastLevel)}.`,
     )
   } catch {
     error.hidden = false
@@ -226,7 +368,7 @@ async function acceptName() {
   }
 }
 
-type BoardRow = { name: string; score: number; lastLevel: LevelId }
+type BoardRow = { name: string; score: number; lastLevel: LevelId; hasGold?: boolean }
 
 function renderBoard(scores: BoardRow[]) {
   const list = must('board-list')
@@ -236,9 +378,19 @@ function renderBoard(scores: BoardRow[]) {
     const you = row.name.toLowerCase() === riderName.toLowerCase()
     if (you) item.className = 'you'
     const label = document.createElement('span')
-    label.textContent = `${index + 1}. ${row.name}${you ? ' (you)' : ''}`
+    label.className = 'board-name'
+    label.append(`${index + 1}. ${row.name}${you ? ' (you)' : ''}`)
+    if (row.hasGold || (you && riderGold)) {
+      const badge = document.createElement('img')
+      badge.className = 'board-gold'
+      badge.src = goldBarArt
+      badge.alt = 'Legendary gold bar'
+      badge.width = 28
+      badge.height = 28
+      label.append(badge)
+    }
     const level = document.createElement('span')
-    level.textContent = `Level ${row.lastLevel}`
+    level.textContent = levelLabel(row.lastLevel)
     const points = document.createElement('span')
     points.textContent = String(row.score)
     item.append(label, level, points)
@@ -269,7 +421,7 @@ export function continueScore() {
 }
 
 let progressTimer = 0
-let progressQueued: { score?: number; lastLevel?: LevelId } | null = null
+let progressQueued: { score?: number; lastLevel?: LevelId; hasGold?: boolean } | null = null
 
 function flushProgress() {
   window.clearTimeout(progressTimer)
@@ -277,9 +429,10 @@ function flushProgress() {
   const queued = progressQueued
   progressQueued = null
   if (!queued || !riderName) return
-  const body: { name: string; score?: number; lastLevel?: LevelId } = { name: riderName }
+  const body: { name: string; score?: number; lastLevel?: LevelId; hasGold?: boolean } = { name: riderName }
   if (queued.score !== undefined) body.score = queued.score
   if (queued.lastLevel) body.lastLevel = queued.lastLevel
+  if (queued.hasGold) body.hasGold = true
   void fetch('/api/progress', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -295,24 +448,48 @@ if (typeof document !== 'undefined') {
   })
 }
 
-export function saveProgress(update: { score?: number; lastLevel?: LevelId }) {
+export function saveProgress(update: { score?: number; lastLevel?: LevelId; hasGold?: boolean }) {
   if (!riderName) return
   const lastLevel = update.lastLevel
   const score = update.score
   if (lastLevel) riderLevel = lastLevel
   if (score !== undefined && score > riderScore) riderScore = score
+  if (update.hasGold) riderGold = true
   const sendScore = score !== undefined && score >= riderScore ? score : undefined
-  if (sendScore === undefined && !lastLevel) return
+  const sendGold = update.hasGold || progressQueued?.hasGold || undefined
+  if (sendScore === undefined && !lastLevel && !sendGold) return
   progressQueued = {
     score: sendScore ?? progressQueued?.score,
     lastLevel: lastLevel ?? progressQueued?.lastLevel,
+    hasGold: sendGold || progressQueued?.hasGold,
   }
-  if (lastLevel) {
+  if (lastLevel || sendGold) {
     flushProgress()
     return
   }
   window.clearTimeout(progressTimer)
   progressTimer = window.setTimeout(flushProgress, 800)
+}
+
+/** Pause overlay until Continue. Keeps the gold find message up. */
+export function showGoldFound(onContinue: () => void) {
+  goldCancel = onContinue
+  const art = must<HTMLImageElement>('gold-card-art')
+  if (!art.src) art.src = goldBarArt
+  must('gold-card').hidden = false
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  must('pause-card').hidden = true
+  must<HTMLButtonElement>('gold-continue').focus()
+  announce('Congratulations you earned a 5% chance gold bar your score will be added with +1500 points.')
+}
+
+function hideGoldFound() {
+  must('gold-card').hidden = true
+  must<HTMLButtonElement>('pause-btn').hidden = false
+  const done = goldCancel
+  goldCancel = null
+  done?.()
 }
 
 export function publishScore(score: number) {
@@ -360,8 +537,8 @@ function askLevelCode(level: LevelId, from: HTMLElement) {
   input.focus()
   announce(
     codeMisses >= 2
-      ? `Type the code to play Level ${level}. Hint: the final whistle never blows.`
-      : `Type the code to play Level ${level}.`,
+      ? `Type the code to play ${levelLabel(level)}. Hint: the final whistle never blows.`
+      : `Type the code to play ${levelLabel(level)}.`,
   )
 }
 
@@ -446,8 +623,9 @@ export function markReady() {
   board.disabled = false
   if (play.textContent === 'Loading') {
     if (riderLevel > 1) {
-      play.textContent = `Continue Level ${riderLevel}`
-      play.setAttribute('aria-label', `Continue from Level ${riderLevel}`)
+      const label = levelLabel(riderLevel)
+      play.textContent = label.startsWith('Level') ? `Continue ${label}` : `Continue · ${label}`
+      play.setAttribute('aria-label', `Continue from ${label}`)
     } else {
       play.textContent = 'Play'
       play.setAttribute('aria-label', 'Play from Level 1')
@@ -455,41 +633,74 @@ export function markReady() {
   }
 }
 
+function syncFireShortcuts() {
+  // Target practice (jump off): Space or F. Duel (jump on): F only; Space jumps.
+  const keys = jumpEnabled ? 'F' : 'Space F'
+  must<HTMLButtonElement>('btn-fire-left').setAttribute('aria-keyshortcuts', keys)
+  must<HTMLButtonElement>('btn-fire-right').setAttribute('aria-keyshortcuts', keys)
+}
+
 export function setJumpEnabled(on: boolean) {
   jumpEnabled = on
-  must<HTMLButtonElement>('btn-jump').hidden = !on
+  must<HTMLButtonElement>('btn-jump-left').hidden = !on
+  must<HTMLButtonElement>('btn-jump-right').hidden = !on
   must('controls').classList.toggle('no-jump', !on)
+  syncFireShortcuts()
 }
 
-export function setShootReady(on: boolean, reload = false) {
+export function setShootReady(on: boolean, _reload = false) {
   shootEnabled = on
-  reloadEnabled = on && reload
-  const button = must<HTMLButtonElement>('btn-shoot')
-  button.hidden = !on
-  must<HTMLButtonElement>('btn-reload').hidden = !reloadEnabled
-  must('shoot-hint').hidden = !on
-  must('shoot-label').textContent = reloadEnabled ? 'F to shoot. R to reload' : 'F to shoot'
-  const controls = must('controls')
-  controls.classList.toggle('shooting', on && !reloadEnabled)
-  controls.classList.toggle('reloading', reloadEnabled)
-  if (!reloadEnabled) setGunLoaded(true)
+  reloadEnabled = false
+  must<HTMLButtonElement>('btn-shoot').hidden = true
+  must<HTMLButtonElement>('btn-reload').hidden = true
+  must<HTMLButtonElement>('btn-fire-left').hidden = !on
+  must<HTMLButtonElement>('btn-fire-right').hidden = !on
+  syncFireShortcuts()
+  const pad = must('controls')
+  pad.classList.toggle('shooting', on)
+  pad.classList.remove('reloading')
+  if (on) showChamber()
+  else {
+    hideChamber()
+    setRangeTime(null)
+  }
+  setGunLoaded(true)
 }
 
-export function setGunLoaded(loaded: boolean) {
-  const shoot = must<HTMLButtonElement>('btn-shoot')
-  const empty = reloadEnabled && !loaded
-  shoot.disabled = empty
-  shoot.setAttribute('aria-disabled', empty ? 'true' : 'false')
+export function setGunLoaded(_loaded: boolean) {
+  /* Chamber HUD tracks rounds; kept for call-site compatibility. */
 }
 
-export function setRangeTime(seconds: number | null) {
-  const time = must<HTMLElement>('range-time')
-  if (seconds === null) {
-    time.hidden = true
+/** Show a top progress bar for timed range rounds. `ratio` is 1 full → 0 empty. */
+export function setRangeTime(ratio: number | null) {
+  const bar = must<HTMLElement>('range-bar')
+  const fill = must<HTMLElement>('range-bar-fill')
+  if (ratio === null) {
+    bar.hidden = true
+    fill.style.transform = 'scaleX(1)'
     return
   }
-  time.hidden = false
-  time.textContent = seconds === 1 ? '1 second' : `${seconds} seconds`
+  const value = Math.max(0, Math.min(1, ratio))
+  bar.hidden = false
+  bar.setAttribute('aria-valuenow', String(Math.round(value * 100)))
+  fill.style.transform = `scaleX(${value})`
+}
+
+/** Wordless ride clear meter. Pass null to hide. */
+export function setRideProgress(cleared: number | null, goal = 20) {
+  const bar = must<HTMLElement>('ride-progress')
+  const fill = must<HTMLElement>('ride-progress-fill')
+  if (cleared === null) {
+    bar.hidden = true
+    fill.style.width = '0%'
+    return
+  }
+  const value = Math.max(0, Math.min(goal, cleared))
+  const ratio = goal > 0 ? value / goal : 0
+  bar.hidden = false
+  bar.setAttribute('aria-valuemax', String(goal))
+  bar.setAttribute('aria-valuenow', String(value))
+  fill.style.width = `${ratio * 100}%`
 }
 
 export function openFront() {
@@ -505,6 +716,9 @@ function showWelcome() {
   mode = 'welcome'
   releaseInput()
   setShootReady(false)
+  setRideProgress(null)
+  must('gold-card').hidden = true
+  goldCancel = null
   must('welcome').hidden = false
   must('menu').hidden = true
   must('pause-card').hidden = true
@@ -532,6 +746,9 @@ export function showMenu() {
   mode = 'menu'
   releaseInput()
   setShootReady(false)
+  setRideProgress(null)
+  must('gold-card').hidden = true
+  goldCancel = null
   must('welcome').hidden = true
   must('menu').hidden = false
   must('pause-card').hidden = true
@@ -553,16 +770,14 @@ export function showMenu() {
   board.disabled = !ready
   if (!ready) play.textContent = 'Loading'
   else if (riderLevel > 1) {
-    play.textContent = `Continue Level ${riderLevel}`
-    play.setAttribute('aria-label', `Continue from Level ${riderLevel}`)
+    const label = levelLabel(riderLevel)
+    play.textContent = label.startsWith('Level') ? `Continue ${label}` : `Continue · ${label}`
+    play.setAttribute('aria-label', `Continue from ${label}`)
   } else {
     play.textContent = 'Play'
     play.setAttribute('aria-label', 'Play from Level 1')
   }
-  const tester = riderName.trim().toLowerCase() === 'amelia'
-  must('menu-levels-label').hidden = !tester
-  must('menu-levels').hidden = !tester
-  must('menu-minigames').hidden = !tester
+  refreshLevelUnlocks()
   void loadBoard()
 }
 
@@ -595,8 +810,8 @@ export function showRide(announceStart = false) {
   pause.textContent = 'Pause'
   pause.setAttribute('aria-pressed', 'false')
   if (announceStart) {
-    showHint('Jump. A cactus or a rock costs one life.')
-    announce('Ride. Keep jumping the cacti, rocks, and bushes. A cactus or a rock costs one life. The ride lasts until your lives are gone.')
+    showHint('Jump the hazards. Clear 20 for +5 each.')
+    announce('Keep Riding. Jump the hazards. Each clear is worth 5 points. Clear 20 to finish.')
   }
 }
 
@@ -609,8 +824,9 @@ export function showDuel(announceStart = false) {
   must('btn-left').hidden = true
   must('btn-right').hidden = true
   setJumpEnabled(true)
-  setShootReady(true, true)
+  setShootReady(true, false)
   setRangeTime(null)
+  setRideProgress(null)
   must('welcome').hidden = true
   must('menu').hidden = true
   must('pause-card').hidden = true
@@ -632,14 +848,15 @@ export function showDuel(announceStart = false) {
   pause.textContent = 'Pause'
   pause.setAttribute('aria-pressed', 'false')
   if (announceStart) {
-    showHint('Press Reload, then shoot. Press the Space bar to jump.')
-    announce('Duel. You have 3 lives. The bandit has 10. Press Reload, then shoot. Press the Space bar to jump.')
+    hideHint()
+    announce('Duel. You have 3 lives. The bandit has 10. Press F to shoot. Space to jump and dodge.')
   }
 }
 
 export function showPlay(announceStart: boolean) {
   mode = 'play'
   setRideLayout(false)
+  setRideProgress(null)
   must('welcome').hidden = true
   must('menu').hidden = true
   must('pause-card').hidden = true
@@ -683,21 +900,61 @@ export function showLevel(title: string, detail: string, poster = false) {
   heading.textContent = title
   must('level-detail').textContent = detail
   must('wanted').hidden = !poster
+  startCountdown(5)
   heading.focus()
-  announce(poster ? `${title}. ${detail}. Wanted. Dead or alive.` : detail ? `${title}. ${detail}` : `${title}.`)
+  announce(
+    poster
+      ? `${title}. ${detail}. Wanted. Dead or alive. Starting in 5.`
+      : detail
+        ? `${title}. ${detail}. Starting in 5.`
+        : `${title}. Starting in 5.`,
+  )
 }
 
 export function hideLevel() {
+  clearResumeTimer()
+  clearCountdown()
   must('level-card').hidden = true
   must('wanted').hidden = true
 }
 
-export function showPaused(showLevels = true) {
+/** 3–1 countdown after Resume, then continue the current scene. */
+export function showResumeCountdown(onDone: () => void) {
+  mode = 'level'
+  releaseInput()
+  hideHint()
+  setShootReady(false)
+  must('welcome').hidden = true
+  must('menu').hidden = true
+  must('pause-card').hidden = true
+  must('over-card').hidden = true
+  must('controls').hidden = true
+  must('pause-btn').hidden = true
+  hideLevelCode()
+  const card = must<HTMLElement>('level-card')
+  card.hidden = false
+  const heading = must<HTMLElement>('level-title')
+  heading.textContent = 'Get ready'
+  must('level-detail').textContent = ''
+  must('wanted').hidden = true
+  startCountdown(3)
+  heading.focus()
+  announce('Get ready. Starting in 3.')
+  clearResumeTimer()
+  resumeTimer = setTimeout(() => {
+    resumeTimer = null
+    clearCountdown()
+    must('level-card').hidden = true
+    must('wanted').hidden = true
+    onDone()
+  }, 3000)
+}
+
+export function showPaused(_showLevels = true) {
   mode = 'paused'
   releaseInput()
   hideLevelCode()
-  must('level-jumps-label').hidden = !showLevels
-  must('level-jumps').hidden = !showLevels
+  refreshLevelUnlocks()
   must('pause-card').hidden = false
   must('controls').hidden = true
   const pause = must<HTMLButtonElement>('pause-btn')
@@ -705,13 +962,14 @@ export function showPaused(showLevels = true) {
   pause.textContent = 'Resume'
   pause.setAttribute('aria-pressed', 'true')
   must<HTMLButtonElement>('resume-btn').focus()
-  announce('Paused. Front screen.')
+  announce(isAmelia() ? 'Paused. Front screen.' : 'Paused.')
 }
 
 export function showDuelEnd(result: 'win' | 'lose') {
   mode = 'over'
   releaseInput()
   setShootReady(false)
+  setRideProgress(null)
   hideHint()
   must('welcome').hidden = true
   must('menu').hidden = true
@@ -761,6 +1019,7 @@ export function showOver(result: { score: number; best: number; title: string; r
   mode = 'over'
   releaseInput()
   setShootReady(false)
+  setRideProgress(null)
   must('welcome').hidden = true
   must('menu').hidden = true
   must('pause-card').hidden = true
@@ -820,7 +1079,8 @@ export function initUi() {
   const menu = must<HTMLButtonElement>('menu-btn')
   const pause = must<HTMLButtonElement>('pause-btn')
   const resume = must<HTMLButtonElement>('resume-btn')
-  const jump = must<HTMLButtonElement>('btn-jump')
+  const jumpLeft = must<HTMLButtonElement>('btn-jump-left')
+  const jumpRight = must<HTMLButtonElement>('btn-jump-right')
 
   play.addEventListener('click', () => handlers.onPlay?.())
   must<HTMLButtonElement>('welcome-start').addEventListener('click', () => dismissWelcome())
@@ -841,6 +1101,7 @@ export function initUi() {
   })
   must<HTMLButtonElement>('restart-yes').addEventListener('click', () => {
     must('restart-card').hidden = true
+    clearLevelProgress()
     handlers.onRestart?.()
   })
   must<HTMLButtonElement>('restart-no').addEventListener('click', () => {
@@ -848,6 +1109,7 @@ export function initUi() {
     must<HTMLButtonElement>('restart-btn').focus()
     announce('Staying on your saved level.')
   })
+  must<HTMLButtonElement>('gold-continue').addEventListener('click', () => hideGoldFound())
   again.addEventListener('click', () => handlers.onAgain?.())
   menu.addEventListener('click', () => handlers.onMenu?.())
   must<HTMLButtonElement>('duel-again').addEventListener('click', () => handlers.onAgain?.())
@@ -863,11 +1125,13 @@ export function initUi() {
   resume.addEventListener('click', () => handlers.onTogglePause?.())
   must<HTMLButtonElement>('front-btn').addEventListener('click', () => handlers.onFront?.())
   ;([1, 2, 3, 4, 5, 6, 7, 8] as const).forEach((level) => {
-    must<HTMLButtonElement>(`jump-level-${level}`).addEventListener('click', (event) => {
-      askLevelCode(level, event.currentTarget as HTMLElement)
+    must<HTMLButtonElement>(`jump-level-${level}`).addEventListener('click', () => {
+      if (!isLevelUnlocked(level)) return
+      hideLevelCode()
+      handlers.onJumpLevel?.(level)
     })
     must<HTMLButtonElement>(`menu-level-${level}`).addEventListener('click', () => {
-      if (mode !== 'menu' || riderName.trim().toLowerCase() !== 'amelia') return
+      if (mode !== 'menu' || !isLevelUnlocked(level)) return
       handlers.onJumpLevel?.(level)
     })
   })
@@ -884,15 +1148,33 @@ export function initUi() {
 
   bindHold(must<HTMLButtonElement>('btn-left'), 'left')
   bindHold(must<HTMLButtonElement>('btn-right'), 'right')
+  initChamber()
 
-  jump.addEventListener('pointerdown', () => {
-    if (mode !== 'play' || !jumpEnabled) return
-    queueJump()
-  })
-  jump.addEventListener('click', (event) => {
-    if (event.detail !== 0 || mode !== 'play' || !jumpEnabled) return
-    queueJump()
-  })
+  const bindJump = (button: HTMLButtonElement) => {
+    button.addEventListener('pointerdown', () => {
+      if (mode !== 'play' || !jumpEnabled) return
+      queueJump()
+    })
+    button.addEventListener('click', (event) => {
+      if (event.detail !== 0 || mode !== 'play' || !jumpEnabled) return
+      queueJump()
+    })
+  }
+  bindJump(jumpLeft)
+  bindJump(jumpRight)
+
+  const bindFire = (button: HTMLButtonElement) => {
+    button.addEventListener('pointerdown', () => {
+      if (mode !== 'play' || !shootEnabled) return
+      queueShoot()
+    })
+    button.addEventListener('click', (event) => {
+      if (event.detail !== 0 || mode !== 'play' || !shootEnabled) return
+      queueShoot()
+    })
+  }
+  bindFire(must<HTMLButtonElement>('btn-fire-left'))
+  bindFire(must<HTMLButtonElement>('btn-fire-right'))
 
   const shoot = must<HTMLButtonElement>('btn-shoot')
   shoot.addEventListener('pointerdown', () => {
@@ -917,6 +1199,12 @@ export function initUi() {
   window.addEventListener('keydown', (event) => {
     const target = event.target instanceof Element ? event.target : null
     const onButton = Boolean(target?.closest('button'))
+
+    if (!must('gold-card').hidden) {
+      // Stay up until Continue is pressed.
+      event.preventDefault()
+      return
+    }
 
     if (!must('board-card').hidden) {
       if (event.code === 'Escape') {
@@ -966,12 +1254,13 @@ export function initUi() {
       event.preventDefault()
     } else if (event.code === 'Space' && !onButton && !event.repeat) {
       if (jumpEnabled) queueJump()
+      else if (shootEnabled) queueShoot()
       event.preventDefault()
     } else if (event.code === 'KeyF' && shootEnabled && !onButton && !event.repeat) {
       queueShoot()
       event.preventDefault()
-    } else if (event.code === 'KeyR' && reloadEnabled && !onButton && !event.repeat) {
-      queueReload()
+    } else if (event.code === 'KeyG' && !onButton && !event.repeat) {
+      handlers.onForceGold?.()
       event.preventDefault()
     }
   })

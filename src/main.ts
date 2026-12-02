@@ -24,7 +24,7 @@ initUi()
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
-  title: 'Roof Run',
+  title: 'All Aboard',
   parent: 'game-container',
   width: GAME_WIDTH,
   height: GAME_HEIGHT,

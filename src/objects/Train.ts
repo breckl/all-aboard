@@ -7,6 +7,7 @@ import {
   FONT,
   GAME_HEIGHT,
   GAP_EDGE,
+  GOLD_CHANCE,
   PLAYER_HIT_RADIUS,
   TRAIN_LEFT,
   TRAIN_WIDTH,
@@ -17,6 +18,9 @@ import {
   prefersReducedMotion,
 } from '../config'
 import { BOMB_ORIGIN_Y, BOMB_SCALE, MEDKIT_SCALE } from '../graphics/gearSprites'
+
+/** Legendary bar is a 1024px sheet; keep it a touch bigger than a med kit. */
+const GOLD_SCALE = 0.2
 import { drawCar, drawCoupler } from '../graphics/textures'
 
 /** The bomb sprite origin is the round body, so the ring uses the same point. */
@@ -32,6 +36,7 @@ export type Segment = {
   cleared: boolean
   armed?: boolean
   hasKit?: boolean
+  hasGold?: boolean
 }
 
 type Bomb = {
@@ -53,6 +58,14 @@ type Kit = {
   icon: Phaser.GameObjects.Image
 }
 
+type Gold = {
+  seg: Segment
+  localX: number
+  localY: number
+  icon: Phaser.GameObjects.Image
+  glow?: Phaser.Tweens.Tween
+}
+
 const BOMB_TIME = BOMB_STEP * 3
 
 export class Train {
@@ -63,8 +76,13 @@ export class Train {
   private still = false
   private carsMade = 0
   private levelCars = 0
+  private kitQuota = 0
+  private kitsPlaced = 0
+  /** Skip attaching kits to the next few generated cars (keeps them off the start). */
+  private kitSkipCars = 0
   private readonly bombs: Bomb[] = []
   private readonly kits: Kit[] = []
+  private gold: Gold | null = null
 
   constructor(private readonly scene: Phaser.Scene, chase = false) {
     if (chase) {
@@ -189,13 +207,10 @@ export class Train {
     this.bombsOn = false
     for (const bomb of this.bombs) this.dropBomb(bomb)
     this.bombs.length = 0
-    for (const kit of this.kits) {
-      if (kit.icon.active) kit.icon.destroy()
-    }
-    this.kits.length = 0
+    this.clearKits()
+    this.clearGold()
     for (const seg of this.segments) {
       seg.armed = false
-      seg.hasKit = false
     }
   }
 
@@ -209,13 +224,120 @@ export class Train {
     ahead.forEach((seg, index) => {
       if (index % 3 === 0) this.attachBomb(seg)
     })
+  }
+
+  /**
+   * Place up to `count` med kits on cars ahead, skipping the near stretch so packs
+   * sit in the middle and toward the end. Remaining quota fills as farther cars spawn.
+   */
+  beginKits(count: number, playerY: number) {
+    this.clearKits()
+    this.kitQuota = Math.max(0, count)
+    this.kitsPlaced = 0
+    this.kitSkipCars = 5
+    if (this.kitQuota === 0) return
     const upcoming = this.segments
-      .filter((seg) => seg.kind === 'car' && seg.y + seg.h < playerY - 80)
+      .filter((seg) => seg.kind === 'car' && seg.y + seg.h < playerY - 40)
       .sort((a, b) => b.y - a.y)
-    for (const seg of upcoming) {
-      this.levelCars += 1
-      if (this.levelCars % 7 === 0) this.attachKit(seg)
+    // Drop the nearest cars so nothing sits at the start of the stretch.
+    const skip = Math.max(2, Math.floor(upcoming.length * 0.4))
+    const pool = upcoming.slice(skip)
+    if (pool.length === 0) return
+    for (let n = 0; n < this.kitQuota; n++) {
+      // Spread through middle → end (never index 0 of the near pool).
+      const t = (n + 1) / (this.kitQuota + 1)
+      const index = Math.min(pool.length - 1, Math.floor(pool.length * (0.35 + t * 0.65)))
+      this.attachKit(pool[index])
     }
+  }
+
+  private clearKits() {
+    for (const kit of this.kits) {
+      if (kit.icon.active) kit.icon.destroy()
+    }
+    this.kits.length = 0
+    this.kitQuota = 0
+    this.kitsPlaced = 0
+    this.kitSkipCars = 0
+    for (const seg of this.segments) seg.hasKit = false
+  }
+
+  /**
+   * 5% chance to place one legendary gold bar on the roof.
+   * Returns true when a bar was placed.
+   */
+  beginGold(playerY: number) {
+    if (Math.random() >= GOLD_CHANCE) return false
+    return this.placeGold(playerY)
+  }
+
+  /** Always place a gold bar on the car under the player (or the next one). */
+  placeGold(playerY: number) {
+    this.clearGold()
+    if (!this.scene.textures.exists('gold-bar')) return false
+    // Prefer the car under the player so the bar is on screen immediately.
+    const under = this.segments.find(
+      (seg) => seg.kind === 'car' && seg.view && seg.y - 20 <= playerY && seg.y + seg.h + 20 >= playerY,
+    )
+    const ahead = this.segments
+      .filter((seg) => seg.kind === 'car' && seg.view && seg.y + seg.h < playerY)
+      .sort((a, b) => b.y - a.y)
+    const anyCar = this.segments.filter((seg) => seg.kind === 'car' && seg.view).sort((a, b) => b.y - a.y)
+    const target = under ?? ahead[0] ?? anyCar[0]
+    if (!target?.view) return false
+    const localY = under
+      ? Phaser.Math.Clamp(playerY - target.y, 70, Math.max(80, target.h - 70))
+      : Math.min(140, Math.max(80, target.h * 0.3))
+    return this.attachGold(target, localY)
+  }
+
+  private clearGold() {
+    if (!this.gold) return
+    this.gold.glow?.stop()
+    if (this.gold.icon.active) this.gold.icon.destroy()
+    if (this.gold.seg) this.gold.seg.hasGold = false
+    this.gold = null
+  }
+
+  /** Returns true when the player touches the gold bar. */
+  tickGold(px: number, py: number) {
+    const bar = this.gold
+    if (!bar) return false
+    if (!bar.seg.view?.active || !bar.icon.active) {
+      this.clearGold()
+      return false
+    }
+    const x = TRAIN_LEFT + bar.localX
+    const y = bar.seg.y + bar.localY
+    const reach = 56 + PLAYER_HIT_RADIUS
+    if ((x - px) ** 2 + (y - py) ** 2 > reach * reach) return false
+    bar.glow?.stop()
+    bar.icon.destroy()
+    bar.seg.hasGold = false
+    this.gold = null
+    return true
+  }
+
+  private attachGold(seg: Segment, localY: number) {
+    if (this.gold || !seg.view) return false
+    seg.hasGold = true
+    const localX = TRAIN_WIDTH * 0.62
+    const icon = this.scene.add.image(localX, localY, 'gold-bar').setScale(GOLD_SCALE).setDepth(30)
+    seg.view.add(icon)
+    let glow: Phaser.Tweens.Tween | undefined
+    if (!prefersReducedMotion()) {
+      glow = this.scene.tweens.add({
+        targets: icon,
+        scale: GOLD_SCALE * 1.14,
+        alpha: 0.85,
+        duration: 420,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      })
+    }
+    this.gold = { seg, localX, localY, icon, glow }
+    return true
   }
 
   /**
@@ -363,10 +485,8 @@ export class Train {
     this.carsMade += 1
     const seg: Segment = { kind: 'car', y, h, view, cleared: false, variant }
     if (this.bombsOn && this.carsMade % 3 === 0) this.attachBomb(seg)
-    if (this.bombsOn) {
-      this.levelCars += 1
-      if (this.levelCars % 7 === 0) this.attachKit(seg)
-    }
+    if (this.kitSkipCars > 0) this.kitSkipCars -= 1
+    else if (this.kitsPlaced < this.kitQuota && this.carsMade % 4 === 0) this.attachKit(seg)
     return seg
   }
 
@@ -417,8 +537,10 @@ export class Train {
   }
 
   private attachKit(seg: Segment) {
+    if (this.kitsPlaced >= this.kitQuota) return
     if (seg.hasKit || !seg.view || seg.h < 120) return
     seg.hasKit = true
+    this.kitsPlaced += 1
     const localX = 52
     const localY = Phaser.Math.FloatBetween(100, Math.max(120, seg.h - 100))
     const icon = this.scene.add.image(localX, localY, 'medkit').setScale(MEDKIT_SCALE)
