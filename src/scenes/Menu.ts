@@ -3,10 +3,12 @@ import { Desert } from '../objects/Desert'
 import { Train } from '../objects/Train'
 import {
   clearLevelProgress,
+  consumeLevelOneStart,
   continueLevel,
   continueScore,
   markReady,
   openFront,
+  resumeSavedPlayer,
   saveProgress,
   setHandlers,
   type LevelId,
@@ -21,7 +23,7 @@ export class Menu extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor('#e7c78a')
+    this.cameras.main.setBackgroundColor('#000000')
     try {
       this.desert = new Desert(this)
       this.train = new Train(this)
@@ -44,6 +46,12 @@ export class Menu extends Phaser.Scene {
       onJumpLevel: (level) => startLevel(level),
     })
     markReady()
+    if (consumeLevelOneStart()) {
+      void resumeSavedPlayer().finally(() => {
+        if (this.scene.isActive()) this.scene.start('Play')
+      })
+      return
+    }
     openFront()
   }
 

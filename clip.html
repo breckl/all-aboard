@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1c140c" />
     <title>watch short animated clip</title>
+    <script>
+      if (new URLSearchParams(location.search).get('intro') === '1') {
+        document.documentElement.dataset.intro = '1'
+      }
+    </script>
   </head>
   <body>
     <main>
@@ -45,7 +50,10 @@
         </div>
       </div>
       <p id="clip-status" class="sr-only" aria-live="polite"></p>
-      <a href="./">Back to the game</a>
+      <a id="clip-exit" href="./">
+        <span class="clip-back">Back to the game</span>
+        <span class="clip-skip">Skip Intro</span>
+      </a>
     </main>
     <script type="module" src="./src/clip.ts"></script>
   </body>

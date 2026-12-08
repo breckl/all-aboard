@@ -76,6 +76,18 @@ a:focus-visible {
   outline-offset: 3px;
 }
 
+.clip-skip {
+  display: none;
+}
+
+html[data-intro] .clip-back {
+  display: none;
+}
+
+html[data-intro] .clip-skip {
+  display: inline;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

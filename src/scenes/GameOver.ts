@@ -29,7 +29,7 @@ export class GameOver extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor('#e7c78a')
+    this.cameras.main.setBackgroundColor('#000000')
     this.desert = new Desert(this)
     this.train = new Train(this)
     const best = rememberBest(this.score)

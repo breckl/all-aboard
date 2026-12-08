@@ -11,6 +11,8 @@ export const TRACK_WIDTH = 280
 
 export const PLAYER_HALF = 30
 export const PLAYER_SPEED = 460
+/** A sideways swipe covers twice as much ground as holding an arrow key. */
+export const TOUCH_MOVE_SCALE = 2
 export const PLAYER_HIT_RADIUS = 16
 
 export const HOP_MS = 640

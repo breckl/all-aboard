@@ -100,7 +100,14 @@ export class Player {
     this.place()
   }
 
-  update(dt: number, left: boolean, right: boolean, nudge: number, stayOnRoof = true) {
+  update(
+    dt: number,
+    left: boolean,
+    right: boolean,
+    nudge: number,
+    stayOnRoof = true,
+    speedScale = 1,
+  ) {
     if (!this.alive) return
 
     let dir = 0
@@ -109,7 +116,8 @@ export class Player {
 
     const minX = stayOnRoof ? TRAIN_LEFT + PLAYER_HALF : PLAYER_HALF
     const maxX = stayOnRoof ? TRAIN_RIGHT - PLAYER_HALF : GAME_WIDTH - PLAYER_HALF
-    this.x = Phaser.Math.Clamp(this.x + dir * PLAYER_SPEED * dt + nudge * 48, minX, maxX)
+    const step = dir * PLAYER_SPEED * speedScale * dt + nudge * 48
+    this.x = Phaser.Math.Clamp(this.x + step, minX, maxX)
 
     if (this.hopping) {
       this.hopLeft -= dt * 1000

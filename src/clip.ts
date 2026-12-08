@@ -9,9 +9,31 @@ const FRAME_W = 140
 const FRAME_H = 222
 const FRAMES = 6
 
+const intro = new URLSearchParams(location.search).get('intro') === '1'
 const picture = document.querySelector<HTMLImageElement>('#clip-still')
 const walker = document.querySelector<HTMLCanvasElement>('#walker')
 const stage = document.querySelector<HTMLElement>('#walk-scene')
+const exitLink = document.querySelector<HTMLAnchorElement>('#clip-exit')
+
+let leftIntro = false
+function enterLevelOne() {
+  if (leftIntro) return
+  leftIntro = true
+  const url = new URL('./', location.href)
+  url.searchParams.set('play', '1')
+  location.assign(url.href)
+}
+
+if (intro && exitLink) {
+  const url = new URL('./', location.href)
+  url.searchParams.set('play', '1')
+  exitLink.href = url.href
+  exitLink.setAttribute('aria-label', 'Skip Intro')
+  exitLink.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    leftIntro = true
+  })
+}
 
 if (picture) picture.src = still
 
@@ -67,7 +89,7 @@ if (walker && stage) {
   const arrive = () => {
     if (gone) return
     gone = true
-    runPosterEnding(reduce, true)
+    runPosterEnding(reduce, true, intro ? enterLevelOne : undefined)
   }
 
   const play = () => {

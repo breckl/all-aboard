@@ -44,7 +44,7 @@ export class Boot extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor('#e7c78a')
+    this.cameras.main.setBackgroundColor('#000000')
     try {
       this.sliceDesertProps()
       this.sliceGear()

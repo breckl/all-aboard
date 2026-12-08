@@ -4,6 +4,8 @@ export const controls = {
   jumpQueued: false,
   jumpTaps: 0,
   nudge: 0,
+  /** True while a finger is swiping left or right. */
+  touchMove: false,
   shootQueued: false,
   reloadQueued: false,
 }
@@ -57,6 +59,7 @@ export function consumeReload() {
 export function releaseHeld() {
   controls.left = false
   controls.right = false
+  controls.touchMove = false
   controls.jumpQueued = false
   controls.jumpTaps = 0
   controls.shootQueued = false

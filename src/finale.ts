@@ -40,7 +40,7 @@ const RIDE_START = 0.58
 /** One on-screen scale for every horse frame (mount + ride). */
 const HORSE_SCALE = 0.72
 
-export function runPosterEnding(reduce: boolean, fadeIn: boolean) {
+export function runPosterEnding(reduce: boolean, fadeIn: boolean, onEnded?: () => void) {
   const finale = document.querySelector<HTMLElement>('#finale')
   const sign = document.querySelector<HTMLImageElement>('#sign')
   const poster = document.querySelector<HTMLImageElement>('#poster')
@@ -295,6 +295,7 @@ export function runPosterEnding(reduce: boolean, fadeIn: boolean) {
         status.textContent =
           'A hand snatches the poster. The cowboy mounts his horse and rides away. Tiny Bandit Games. The clip has ended.'
       }
+      onEnded?.()
     }, reduce ? 0 : LOGO_MS)
   }
 
@@ -312,6 +313,7 @@ export function runPosterEnding(reduce: boolean, fadeIn: boolean) {
     finale.setAttribute('aria-hidden', 'true')
     if (!ranch || !ranchStage) {
       if (status) status.textContent = 'A hand snatches the poster. The clip has ended.'
+      onEnded?.()
       return
     }
     setupHorseCanvas(MOUNT_W, MOUNT_H)

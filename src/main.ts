@@ -28,7 +28,7 @@ const game = new Phaser.Game({
   parent: 'game-container',
   width: GAME_WIDTH,
   height: GAME_HEIGHT,
-  backgroundColor: '#e7c78a',
+  backgroundColor: '#000000',
   banner: false,
   scale: {
     mode: Phaser.Scale.FIT,

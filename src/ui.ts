@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import goldBarArt from './assets/gold-bar.png'
 import { hideChamber, initChamber, showChamber } from './chamber'
-import { controls, queueJump, queueReload, queueShoot, releaseHeld } from './controls'
+import { controls, queueJump, queueShoot, releaseHeld } from './controls'
 
 export type FailReason =
   | 'gap'
@@ -58,8 +58,6 @@ const LEVEL_CODE = 'football forever'
 const CLEARED_KEY = 'all-aboard-cleared'
 const CAMPAIGN: LevelId[] = [1, 2, 3, 4, 5, 6, 7, 8]
 
-const leftIds = new Set<number>()
-const rightIds = new Set<number>()
 let mode: Mode = 'welcome'
 let codeLevel: LevelId | null = null
 let codeReturn: HTMLElement | null = null
@@ -73,8 +71,8 @@ let ready = false
 let boarded = false
 let goldCancel: (() => void) | null = null
 let shootEnabled = false
-let reloadEnabled = false
 let jumpEnabled = true
+let moveEnabled = true
 let handlers: Handlers = {}
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let resumeTimer: ReturnType<typeof setTimeout> | null = null
@@ -200,8 +198,7 @@ export function setHandlers(next: Handlers) {
 }
 
 export function releaseInput() {
-  leftIds.clear()
-  rightIds.clear()
+  clearStrokes()
   releaseHeld()
 }
 
@@ -324,6 +321,53 @@ function rememberPlayer(player: BoardRow) {
   }
 }
 
+let startOnLevelOne = false
+
+/** True once, after the intro clip asks to begin Level 1. */
+export function consumeLevelOneStart() {
+  const start = startOnLevelOne
+  startOnLevelOne = false
+  return start
+}
+
+function notePlayRequest() {
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('play') !== '1') return
+  startOnLevelOne = true
+  boarded = true
+  params.delete('play')
+  const query = params.toString()
+  const next = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+  history.replaceState(null, '', next)
+  const welcome = document.getElementById('welcome')
+  if (welcome) welcome.hidden = true
+  delete document.documentElement.dataset.play
+}
+
+/** Load the saved name so score updates still attach to this player. */
+export async function resumeSavedPlayer() {
+  const name = savedName()
+  if (!name) return
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 2500)
+  try {
+    const response = await fetch('/api/player', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new Error('offline')
+    const data = (await response.json()) as { player?: BoardRow }
+    if (!data.player) throw new Error('offline')
+    rememberPlayer(data.player)
+  } catch {
+    riderName = name
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 async function acceptName() {
   const input = must<HTMLInputElement>('player-name')
   const go = must<HTMLButtonElement>('name-go')
@@ -350,12 +394,14 @@ async function acceptName() {
     const data = (await response.json()) as { player?: BoardRow; created?: boolean }
     if (!data.player) throw new Error('offline')
     rememberPlayer(data.player)
+    if (data.created) {
+      const url = new URL('clip.html', window.location.href)
+      url.searchParams.set('intro', '1')
+      window.location.assign(url.href)
+      return
+    }
     showMenu()
-    announce(
-      data.created
-        ? `Hello ${data.player.name}.`
-        : `Welcome back ${data.player.name}. ${levelLabel(data.player.lastLevel)}.`,
-    )
+    announce(`Welcome back ${data.player.name}. ${levelLabel(data.player.lastLevel)}.`)
   } catch {
     error.hidden = false
     error.textContent = 'Could not save your name. Try again.'
@@ -524,24 +570,6 @@ function describeLevelCode() {
   else dialog.removeAttribute('aria-describedby')
 }
 
-export function askLevelCode(level: LevelId, from: HTMLElement) {
-  codeLevel = level
-  codeReturn = from
-  must('level-code-error').hidden = true
-  must('level-code-hint').hidden = codeMisses < 2
-  const input = must<HTMLInputElement>('level-code-input')
-  input.value = ''
-  input.removeAttribute('aria-invalid')
-  describeLevelCode()
-  must('level-code').hidden = false
-  input.focus()
-  announce(
-    codeMisses >= 2
-      ? `Type the code to play ${levelLabel(level)}. Hint: the final whistle never blows.`
-      : `Type the code to play ${levelLabel(level)}.`,
-  )
-}
-
 function rejectLevelCode() {
   codeMisses += 1
   must('level-code-error').hidden = false
@@ -633,29 +661,63 @@ export function markReady() {
   }
 }
 
-function syncFireShortcuts() {
-  // Target practice (jump off): Space or F. Duel (jump on): F only; Space jumps.
-  const keys = jumpEnabled ? 'F' : 'Space F'
-  must<HTMLButtonElement>('btn-fire-left').setAttribute('aria-keyshortcuts', keys)
-  must<HTMLButtonElement>('btn-fire-right').setAttribute('aria-keyshortcuts', keys)
+/** Phones, tablets, and iPad. A mouse or trackpad stays on the keyboard instructions. */
+export function usesTouchControls() {
+  const ua = navigator.userAgent
+  const iPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  if (iPad || /iPhone|iPod|Android|Mobile/i.test(ua)) return true
+  return window.matchMedia('(pointer: coarse)').matches
+}
+
+function controlHelpText() {
+  const touch = usesTouchControls()
+  if (shootEnabled && jumpEnabled && moveEnabled) {
+    return touch
+      ? 'Swipe left or right to move. Tap to shoot. Swipe up to jump.'
+      : 'Arrow keys move. F shoots. Spacebar jumps.'
+  }
+  if (shootEnabled && jumpEnabled) {
+    return touch ? 'Tap to shoot. Swipe up to jump.' : 'F shoots. Spacebar jumps.'
+  }
+  if (shootEnabled && moveEnabled) {
+    return touch ? 'Swipe left or right to move. Tap to shoot.' : 'Arrow keys move. Spacebar or F shoots.'
+  }
+  if (shootEnabled) return touch ? 'Tap to shoot.' : 'Spacebar or F shoots.'
+  if (jumpEnabled && moveEnabled) {
+    return touch ? 'Swipe left or right to move. Swipe up to jump.' : 'Arrow keys move. Spacebar jumps.'
+  }
+  if (jumpEnabled) return touch ? 'Swipe up to jump.' : 'Spacebar jumps.'
+  if (moveEnabled) return touch ? 'Swipe left or right to move.' : 'Arrow keys move.'
+  return ''
+}
+
+function refreshControlHelp() {
+  const help = must('control-help')
+  const text = controlHelpText()
+  help.textContent = text
+  help.hidden = !text
+}
+
+function refreshMenuCopy() {
+  const touch = usesTouchControls()
+  must('menu-board').textContent = touch
+    ? 'Chase the train, then swipe up three times within 5 seconds to jump on.'
+    : 'Chase the train, then press Space three times within 5 seconds to jump on.'
+  must('menu-move').textContent = touch
+    ? 'Swipe left and right to dodge bullets.'
+    : 'Move left and right to dodge bullets.'
+  must('menu-controls').textContent = touch
+    ? 'Swipe left or right to move. Swipe up to jump.'
+    : 'Press the spacebar to jump. Arrow keys move left and right.'
 }
 
 export function setJumpEnabled(on: boolean) {
   jumpEnabled = on
-  must<HTMLButtonElement>('btn-jump-left').hidden = !on
-  must<HTMLButtonElement>('btn-jump-right').hidden = !on
-  must('controls').classList.toggle('no-jump', !on)
-  syncFireShortcuts()
+  refreshControlHelp()
 }
 
 export function setShootReady(on: boolean, _reload = false) {
   shootEnabled = on
-  reloadEnabled = false
-  must<HTMLButtonElement>('btn-shoot').hidden = true
-  must<HTMLButtonElement>('btn-reload').hidden = true
-  must<HTMLButtonElement>('btn-fire-left').hidden = !on
-  must<HTMLButtonElement>('btn-fire-right').hidden = !on
-  syncFireShortcuts()
   const pad = must('controls')
   pad.classList.toggle('shooting', on)
   pad.classList.remove('reloading')
@@ -665,6 +727,7 @@ export function setShootReady(on: boolean, _reload = false) {
     setRangeTime(null)
   }
   setGunLoaded(true)
+  refreshControlHelp()
 }
 
 export function setGunLoaded(_loaded: boolean) {
@@ -687,7 +750,7 @@ export function setRangeTime(ratio: number | null) {
 }
 
 /** Wordless ride clear meter. Pass null to hide. */
-export function setRideProgress(cleared: number | null, goal = 20) {
+export function setRideProgress(cleared: number | null, goal = 10) {
   const bar = must<HTMLElement>('ride-progress')
   const fill = must<HTMLElement>('ride-progress-fill')
   if (cleared === null) {
@@ -762,6 +825,7 @@ export function showMenu() {
   hideLevelCode()
   must('restart-card').hidden = true
   hideHint()
+  refreshMenuCopy()
   const play = must<HTMLButtonElement>('play-btn')
   const restart = must<HTMLButtonElement>('restart-btn')
   const board = must<HTMLButtonElement>('board-btn')
@@ -781,12 +845,9 @@ export function showMenu() {
   void loadBoard()
 }
 
-function setRideLayout(on: boolean) {
-  const controlsEl = must('controls')
-  controlsEl.classList.toggle('ride', on)
-  if (on) controlsEl.classList.remove('duel')
-  must('btn-left').hidden = on
-  must('btn-right').hidden = on
+function setMoveEnabled(on: boolean) {
+  moveEnabled = on
+  refreshControlHelp()
 }
 
 export function showRide(announceStart = false) {
@@ -794,7 +855,7 @@ export function showRide(announceStart = false) {
   releaseInput()
   setShootReady(false)
   setJumpEnabled(true)
-  setRideLayout(true)
+  setMoveEnabled(false)
   must('welcome').hidden = true
   must('menu').hidden = true
   must('pause-card').hidden = true
@@ -810,8 +871,12 @@ export function showRide(announceStart = false) {
   pause.textContent = 'Pause'
   pause.setAttribute('aria-pressed', 'false')
   if (announceStart) {
-    showHint('Jump the hazards. Clear 20 for +5 each.')
-    announce('Keep Riding. Jump the hazards. Each clear is worth 5 points. Clear 20 to finish.')
+    showHint(usesTouchControls() ? 'Swipe up to jump. Clear 10 for +5 each.' : 'Spacebar jumps. Clear 10 for +5 each.')
+    announce(
+      usesTouchControls()
+        ? 'Keep Riding. Swipe up to jump. Each clear is worth 5 points. Clear 10 to finish.'
+        : 'Keep Riding. Press the spacebar to jump. Each clear is worth 5 points. Clear 10 to finish.',
+    )
   }
 }
 
@@ -819,10 +884,7 @@ export function showDuel(announceStart = false) {
   mode = 'play'
   releaseInput()
   const controlsEl = must('controls')
-  controlsEl.classList.remove('ride')
-  controlsEl.classList.add('duel')
-  must('btn-left').hidden = true
-  must('btn-right').hidden = true
+  setMoveEnabled(false)
   setJumpEnabled(true)
   setShootReady(true, false)
   setRangeTime(null)
@@ -849,13 +911,17 @@ export function showDuel(announceStart = false) {
   pause.setAttribute('aria-pressed', 'false')
   if (announceStart) {
     hideHint()
-    announce('Duel. You have 3 lives. The bandit has 10. Press F to shoot. Space to jump and dodge.')
+    announce(
+      usesTouchControls()
+        ? 'Duel. You have 3 lives. The bandit has 10. Tap to shoot. Swipe up to jump and dodge.'
+        : 'Duel. You have 3 lives. The bandit has 10. Press F to shoot. Spacebar to jump and dodge.',
+    )
   }
 }
 
 export function showPlay(announceStart: boolean) {
   mode = 'play'
-  setRideLayout(false)
+  setMoveEnabled(true)
   setRideProgress(null)
   must('welcome').hidden = true
   must('menu').hidden = true
@@ -877,11 +943,15 @@ export function showPlay(announceStart: boolean) {
     active.blur()
   }
   if (announceStart) {
-    announce('Chase the train. When you catch up, press space 3 times within 5 seconds to jump on.')
+    announce(
+      usesTouchControls()
+        ? 'Chase the train. Swipe to move. Swipe up to jump. When you catch up, swipe up 3 times within 5 seconds to jump on.'
+        : 'Chase the train. Press the spacebar to jump. When you catch up, press it 3 times within 5 seconds to jump on.',
+    )
   }
 }
 
-export function showLevel(title: string, detail: string, poster = false) {
+export function showLevel(title: string, detail: string, poster = false, help = '') {
   mode = 'level'
   releaseInput()
   hideHint()
@@ -899,22 +969,22 @@ export function showLevel(title: string, detail: string, poster = false) {
   const heading = must<HTMLElement>('level-title')
   heading.textContent = title
   must('level-detail').textContent = detail
+  const helpLine = must('level-help')
+  helpLine.textContent = help
+  helpLine.hidden = !help
+  card.setAttribute('aria-describedby', help ? 'level-detail level-help' : 'level-detail')
   must('wanted').hidden = !poster
   startCountdown(5)
   heading.focus()
-  announce(
-    poster
-      ? `${title}. ${detail}. Wanted. Dead or alive. Starting in 5.`
-      : detail
-        ? `${title}. ${detail}. Starting in 5.`
-        : `${title}. Starting in 5.`,
-  )
+  const spoken = [title, detail, help].filter(Boolean).join('. ')
+  announce(poster ? `${spoken}. Wanted. Dead or alive. Starting in 5.` : `${spoken}. Starting in 5.`)
 }
 
 export function hideLevel() {
   clearResumeTimer()
   clearCountdown()
   must('level-card').hidden = true
+  must('level-help').hidden = true
   must('wanted').hidden = true
 }
 
@@ -1041,46 +1111,118 @@ export function showOver(result: { score: number; best: number; title: string; r
   must<HTMLButtonElement>('again-btn').focus()
 }
 
-function bindHold(button: HTMLButtonElement, side: 'left' | 'right') {
-  const ids = side === 'left' ? leftIds : rightIds
-  const sync = () => {
-    controls[side] = ids.size > 0
+const SWIPE_PX = 28
+
+type Stroke = {
+  x: number
+  y: number
+  dx: number
+  dy: number
+  swiped: boolean
+  axis: 'none' | 'x' | 'up' | 'down'
+}
+
+const strokes = new Map<number, Stroke>()
+
+function clearStrokes() {
+  strokes.clear()
+}
+
+function isControlTarget(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false
+  if (target.closest('button, a, input, textarea, select, label')) return true
+  const panel = target.closest('.card, .level-code, .welcome')
+  return panel instanceof HTMLElement && !panel.hidden
+}
+
+function gestureBlocked() {
+  return mode !== 'play' || !must('gold-card').hidden
+}
+
+function syncTouchMove() {
+  if (!moveEnabled) return
+  let left = false
+  let right = false
+  let active = false
+  for (const stroke of strokes.values()) {
+    if (stroke.axis !== 'x') continue
+    active = true
+    if (stroke.dx <= -SWIPE_PX) left = true
+    else if (stroke.dx >= SWIPE_PX) right = true
   }
+  if (!active) return
+  controls.touchMove = left || right
+  controls.left = left
+  controls.right = right
+}
 
-  button.addEventListener('pointerdown', (event) => {
-    if (mode !== 'play') return
-    ids.add(event.pointerId)
-    sync()
-    try {
-      button.setPointerCapture(event.pointerId)
-    } catch {
-      // Window pointerup still releases the hold.
-    }
-  })
-
-  const end = (event: PointerEvent) => {
-    if (!ids.has(event.pointerId)) return
-    ids.delete(event.pointerId)
-    sync()
+function releaseTouchMove() {
+  for (const stroke of strokes.values()) {
+    if (stroke.axis === 'x') return
   }
+  controls.touchMove = false
+  controls.left = false
+  controls.right = false
+}
 
-  window.addEventListener('pointerup', end)
-  window.addEventListener('pointercancel', end)
+function finishStroke(id: number) {
+  const stroke = strokes.get(id)
+  if (!stroke) return
+  strokes.delete(id)
+  if (stroke.axis === 'x') releaseTouchMove()
+  if (gestureBlocked()) return
+  if (stroke.axis === 'up' && jumpEnabled) {
+    queueJump()
+    return
+  }
+  if (!stroke.swiped && shootEnabled) queueShoot()
+}
 
-  button.addEventListener('click', (event) => {
-    if (event.detail !== 0 || mode !== 'play') return
-    controls.nudge = side === 'left' ? -1 : 1
+function onPointerDown(event: PointerEvent) {
+  if (event.pointerType === 'mouse') return
+  if (gestureBlocked() || isControlTarget(event.target)) return
+  strokes.set(event.pointerId, {
+    x: event.clientX,
+    y: event.clientY,
+    dx: 0,
+    dy: 0,
+    swiped: false,
+    axis: 'none',
   })
 }
 
+function onPointerMove(event: PointerEvent) {
+  const stroke = strokes.get(event.pointerId)
+  if (!stroke) return
+  stroke.dx = event.clientX - stroke.x
+  stroke.dy = event.clientY - stroke.y
+  if (!stroke.swiped && Math.hypot(stroke.dx, stroke.dy) >= SWIPE_PX) {
+    stroke.swiped = true
+    if (Math.abs(stroke.dx) >= Math.abs(stroke.dy)) stroke.axis = 'x'
+    else stroke.axis = stroke.dy < 0 ? 'up' : 'down'
+  }
+  if (stroke.axis === 'x') syncTouchMove()
+}
+
+function onPointerEnd(event: PointerEvent) {
+  if (!strokes.has(event.pointerId)) return
+  finishStroke(event.pointerId)
+}
+
+function bindGestures() {
+  window.addEventListener('pointerdown', onPointerDown)
+  window.addEventListener('pointermove', onPointerMove)
+  window.addEventListener('pointerup', onPointerEnd)
+  window.addEventListener('pointercancel', onPointerEnd)
+}
+
 export function initUi() {
+  notePlayRequest()
   const play = must<HTMLButtonElement>('play-btn')
   const again = must<HTMLButtonElement>('again-btn')
   const menu = must<HTMLButtonElement>('menu-btn')
   const pause = must<HTMLButtonElement>('pause-btn')
   const resume = must<HTMLButtonElement>('resume-btn')
-  const jumpLeft = must<HTMLButtonElement>('btn-jump-left')
-  const jumpRight = must<HTMLButtonElement>('btn-jump-right')
 
   play.addEventListener('click', () => handlers.onPlay?.())
   must<HTMLButtonElement>('welcome-start').addEventListener('click', () => dismissWelcome())
@@ -1146,55 +1288,8 @@ export function initUi() {
     acceptName()
   })
 
-  bindHold(must<HTMLButtonElement>('btn-left'), 'left')
-  bindHold(must<HTMLButtonElement>('btn-right'), 'right')
   initChamber()
-
-  const bindJump = (button: HTMLButtonElement) => {
-    button.addEventListener('pointerdown', () => {
-      if (mode !== 'play' || !jumpEnabled) return
-      queueJump()
-    })
-    button.addEventListener('click', (event) => {
-      if (event.detail !== 0 || mode !== 'play' || !jumpEnabled) return
-      queueJump()
-    })
-  }
-  bindJump(jumpLeft)
-  bindJump(jumpRight)
-
-  const bindFire = (button: HTMLButtonElement) => {
-    button.addEventListener('pointerdown', () => {
-      if (mode !== 'play' || !shootEnabled) return
-      queueShoot()
-    })
-    button.addEventListener('click', (event) => {
-      if (event.detail !== 0 || mode !== 'play' || !shootEnabled) return
-      queueShoot()
-    })
-  }
-  bindFire(must<HTMLButtonElement>('btn-fire-left'))
-  bindFire(must<HTMLButtonElement>('btn-fire-right'))
-
-  const shoot = must<HTMLButtonElement>('btn-shoot')
-  shoot.addEventListener('pointerdown', () => {
-    if (mode !== 'play' || !shootEnabled || shoot.disabled) return
-    queueShoot()
-  })
-  shoot.addEventListener('click', (event) => {
-    if (event.detail !== 0 || mode !== 'play' || !shootEnabled || shoot.disabled) return
-    queueShoot()
-  })
-
-  const reload = must<HTMLButtonElement>('btn-reload')
-  reload.addEventListener('pointerdown', () => {
-    if (mode !== 'play' || !reloadEnabled) return
-    queueReload()
-  })
-  reload.addEventListener('click', (event) => {
-    if (event.detail !== 0 || mode !== 'play' || !reloadEnabled) return
-    queueReload()
-  })
+  bindGestures()
 
   window.addEventListener('keydown', (event) => {
     const target = event.target instanceof Element ? event.target : null

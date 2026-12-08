@@ -21,6 +21,7 @@ import {
   LIVES,
   TRAIN_LEFT,
   TRAIN_RIGHT,
+  TOUCH_MOVE_SCALE,
   prefersReducedMotion,
   playerY,
   scrollSpeed,
@@ -33,6 +34,9 @@ import { Desert } from '../objects/Desert'
 import { Player } from '../objects/Player'
 import { Targets } from '../objects/Targets'
 import { Train } from '../objects/Train'
+
+/** Lift the aim pose so the cowboy clears the bullet wheel. */
+const RANGE_LIFT = 96
 import {
   announce,
   hideHint,
@@ -54,6 +58,7 @@ import {
   showPaused,
   showResumeCountdown,
   showPlay,
+  usesTouchControls,
   levelLabel,
   markLevelCleared,
   type FailReason,
@@ -141,7 +146,7 @@ export class Play extends Phaser.Scene {
     this.pendingLandScore = 0
     releaseInput()
 
-    this.cameras.main.setBackgroundColor('#e7c78a')
+    this.cameras.main.setBackgroundColor('#000000')
     this.desert = new Desert(this)
     this.train = new Train(this, true)
     this.player = new Player(this)
@@ -171,7 +176,12 @@ export class Play extends Phaser.Scene {
     }
     this.showingLevel = true
     this.paused = true
-    showLevel('Level 1', 'All Aboard!')
+    showLevel(
+      'Level 1',
+      'All Aboard!',
+      false,
+      usesTouchControls() ? 'Swipe to move. Swipe up to jump.' : 'Press the spacebar to jump.',
+    )
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.finishLevelOne())
   }
 
@@ -189,7 +199,11 @@ export class Play extends Phaser.Scene {
     showPlay(true)
     this.syncLevelMusic()
     this.player.startRunning()
-    showHint('Chase the train.')
+    showHint(
+      usesTouchControls()
+        ? 'Chase the train. Swipe to move. Swipe up to jump.'
+        : 'Chase the train. Press the spacebar to jump.',
+    )
   }
 
   update(_time: number, delta: number) {
@@ -206,8 +220,7 @@ export class Play extends Phaser.Scene {
 
     this.desert.update(dt, scroll)
     this.train.update(dt, scroll)
-    const holdRoof = this.level === 4 && this.rangeRound === 3
-    this.player.update(dt, controls.left, controls.right, consumeNudge(), holdRoof)
+    this.steer(dt)
 
     if (this.hinted && (controls.left || controls.right || this.player.hopping)) {
       this.dismissHint()
@@ -355,7 +368,11 @@ export class Play extends Phaser.Scene {
         this.boardLeft = BOARD_SEC
         this.boardShown = BOARD_SEC
         showHint(this.boardHint())
-        announce(`Caught the train. Press space ${BOARD_PRESSES} times to jump on. You have ${BOARD_SEC} seconds.`)
+        announce(
+          usesTouchControls()
+            ? `Caught the train. Swipe up ${BOARD_PRESSES} times to jump on. You have ${BOARD_SEC} seconds.`
+            : `Caught the train. Press space ${BOARD_PRESSES} times to jump on. You have ${BOARD_SEC} seconds.`,
+        )
       }
     } else if (this.phase === 'board') {
       this.desert.update(dt, 80)
@@ -399,7 +416,13 @@ export class Play extends Phaser.Scene {
       if (this.mountLeft <= 0) this.finishMount()
     }
 
-    this.player.update(dt, controls.left, controls.right, consumeNudge())
+    this.steer(dt)
+  }
+
+  /** Sideways swipes move twice as fast, and the roof edges stop the cowboy. */
+  private steer(dt: number) {
+    const scale = controls.touchMove ? TOUCH_MOVE_SCALE : 1
+    this.player.update(dt, controls.left, controls.right, consumeNudge(), true, scale)
   }
 
   private boardHint() {
@@ -551,6 +574,7 @@ export class Play extends Phaser.Scene {
 
   private startLevelFour() {
     this.player.aim()
+    this.player.setY(playerY() - RANGE_LIFT)
     this.bullets.clear()
     this.train.beginLevelFour()
     this.rangeRound = 1
@@ -586,8 +610,12 @@ export class Play extends Phaser.Scene {
       this.rangeTimed = false
       this.targets.place('still')
       setRangeTime(null)
-      showHint('Easy. Space or F to shoot.')
-      announce('Easy. The targets stay still. Press Space or F to shoot. Six shots, then a reload.')
+      showHint(usesTouchControls() ? 'Easy. Tap to shoot.' : 'Easy. Space or F to shoot.')
+      announce(
+        usesTouchControls()
+          ? 'Easy. The targets stay still. Tap to shoot. Six shots, then a reload.'
+          : 'Easy. The targets stay still. Press Space or F to shoot. Six shots, then a reload.',
+      )
       return
     }
     const seconds = this.rangeRound === 2 ? LEVEL_FOUR_SEC : LEVEL_FOUR_HARD_SEC
@@ -598,12 +626,14 @@ export class Play extends Phaser.Scene {
     this.targets.place(this.rangeRound === 2 ? 'move' : 'quick')
     setRangeTime(1)
     if (this.rangeRound === 2) {
-      showHint('Medium. Space or F to shoot.')
-      announce('Medium. 10 seconds. Press Space or F to shoot.')
+      showHint(usesTouchControls() ? 'Medium. Tap to shoot.' : 'Medium. Space or F to shoot.')
+      announce(
+        usesTouchControls() ? 'Medium. 10 seconds. Tap to shoot.' : 'Medium. 10 seconds. Press Space or F to shoot.',
+      )
       return
     }
-    showHint('Hard. Space or F to shoot.')
-    announce('Hard. 5 seconds. Press Space or F to shoot.')
+    showHint(usesTouchControls() ? 'Hard. Tap to shoot.' : 'Hard. Space or F to shoot.')
+    announce(usesTouchControls() ? 'Hard. 5 seconds. Tap to shoot.' : 'Hard. 5 seconds. Press Space or F to shoot.')
   }
 
   private refillLives() {
@@ -659,6 +689,7 @@ export class Play extends Phaser.Scene {
 
   /** Bombs on 3, 5, and 7. Bullets stay off for the bombs-only stretch. */
   private armTrainLevel() {
+    this.player.setY(playerY())
     this.player.run()
     setShootReady(false)
     this.targets.clear()

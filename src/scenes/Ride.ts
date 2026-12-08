@@ -42,7 +42,7 @@ const SKY_SCROLL = 0.06
 const BUTTE_SCROLL = 0.14
 const HOP_MS = 760
 const HOP_LIFT = 155
-const CLEARS_TO_WIN = 20
+const CLEARS_TO_WIN = 10
 const CLEAR_POINTS = 5
 /** Spacing stays jumpable; each hazard gets a slightly different gap. */
 const GAP_CHOICES = [520, 560, 600, 640, 680]
@@ -151,7 +151,7 @@ export class Ride extends Phaser.Scene {
       stopMusic()
     })
     setRideProgress(0, CLEARS_TO_WIN)
-    showLevel('Keep Riding', 'Clear 20 hazards.')
+    showLevel('Keep Riding', 'Clear 10 hazards.')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.beginRide())
   }
 
