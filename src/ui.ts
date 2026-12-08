@@ -131,24 +131,38 @@ export function clearLevelProgress() {
   refreshLevelUnlocks()
 }
 
-export function isLevelUnlocked(_level: LevelId) {
-  return true
+const TRAIN_LEVELS: LevelId[] = [1, 2, 3, 5, 7]
+const MINIGAMES: LevelId[] = [4, 6, 8]
+
+export function isLevelUnlocked(level: LevelId) {
+  if (isAmelia()) return true
+  return readCleared().has(level)
 }
 
 function refreshLevelUnlocks() {
-  must('menu-levels-label').hidden = false
-  must('menu-levels').hidden = false
-  must('menu-minigames').hidden = false
-
+  let trains = 0
+  let minis = 0
+  let jumps = 0
   for (const level of CAMPAIGN) {
+    const show = isLevelUnlocked(level)
     const menuBtn = document.getElementById(`menu-level-${level}`) as HTMLButtonElement | null
-    if (menuBtn) menuBtn.hidden = false
+    if (menuBtn) {
+      menuBtn.hidden = !show
+      if (show && TRAIN_LEVELS.includes(level)) trains += 1
+      if (show && MINIGAMES.includes(level)) minis += 1
+    }
     const jumpBtn = document.getElementById(`jump-level-${level}`) as HTMLButtonElement | null
-    if (jumpBtn) jumpBtn.hidden = false
+    if (jumpBtn) {
+      jumpBtn.hidden = !show
+      if (show) jumps += 1
+    }
   }
 
-  must('level-jumps-label').hidden = false
-  must('level-jumps').hidden = false
+  must('menu-levels-label').hidden = trains === 0
+  must('menu-levels').hidden = trains === 0
+  must('menu-minigames').hidden = minis === 0
+  must('level-jumps-label').hidden = jumps === 0
+  must('level-jumps').hidden = jumps === 0
 }
 
 function must<T extends HTMLElement>(id: string) {
@@ -272,6 +286,7 @@ function hideLevelCode() {
   codeLevel = null
   hideName()
   must('board-card').hidden = true
+  must('help-card').hidden = true
 }
 
 function savedName() {
@@ -628,27 +643,10 @@ export function hideHint() {
   must<HTMLElement>('hint').hidden = true
 }
 
-export function rememberBest(score: number) {
-  const key = 'roof-run-best'
-  try {
-    const stored = Number(localStorage.getItem(key) ?? '0')
-    const previous = Number.isFinite(stored) ? stored : 0
-    const best = Math.max(previous, score)
-    if (best !== previous) localStorage.setItem(key, String(best))
-    return best
-  } catch {
-    return score
-  }
-}
-
 export function markReady() {
   ready = true
   const play = must<HTMLButtonElement>('play-btn')
-  const restart = must<HTMLButtonElement>('restart-btn')
-  const board = must<HTMLButtonElement>('board-btn')
   play.disabled = false
-  restart.disabled = false
-  board.disabled = false
   if (play.textContent === 'Loading') {
     if (riderLevel > 1) {
       const label = levelLabel(riderLevel)
@@ -709,6 +707,18 @@ function refreshMenuCopy() {
   must('menu-controls').textContent = touch
     ? 'Swipe left or right to move. Swipe up to jump.'
     : 'Press the spacebar to jump. Arrow keys move left and right.'
+}
+
+function openHelp() {
+  refreshMenuCopy()
+  must('help-card').hidden = false
+  must<HTMLElement>('help-title').focus()
+  announce('Instructions.')
+}
+
+function closeHelp() {
+  must('help-card').hidden = true
+  must<HTMLButtonElement>('help-btn').focus()
 }
 
 export function setJumpEnabled(on: boolean) {
@@ -827,11 +837,7 @@ export function showMenu() {
   hideHint()
   refreshMenuCopy()
   const play = must<HTMLButtonElement>('play-btn')
-  const restart = must<HTMLButtonElement>('restart-btn')
-  const board = must<HTMLButtonElement>('board-btn')
   play.disabled = !ready
-  restart.disabled = !ready
-  board.disabled = !ready
   if (!ready) play.textContent = 'Loading'
   else if (riderLevel > 1) {
     const label = levelLabel(riderLevel)
@@ -939,7 +945,7 @@ export function showPlay(announceStart: boolean) {
   pause.textContent = 'Pause'
   pause.setAttribute('aria-pressed', 'false')
   const active = document.activeElement
-  if (active instanceof HTMLElement && active.closest('#menu, #name-card, #board-card, #restart-card, #over-card, #pause-card, #level-card, #level-code, #duel-end, #credits')) {
+  if (active instanceof HTMLElement && active.closest('#menu, #name-card, #help-card, #board-card, #restart-card, #over-card, #pause-card, #level-card, #level-code, #duel-end, #credits')) {
     active.blur()
   }
   if (announceStart) {
@@ -1032,7 +1038,7 @@ export function showPaused(_showLevels = true) {
   pause.textContent = 'Resume'
   pause.setAttribute('aria-pressed', 'true')
   must<HTMLButtonElement>('resume-btn').focus()
-  announce(isAmelia() ? 'Paused. Front screen.' : 'Paused.')
+  announce('Paused.')
 }
 
 export function showDuelEnd(result: 'win' | 'lose') {
@@ -1074,7 +1080,7 @@ export function showDuelEnd(result: 'win' | 'lose') {
     announce('YEE HAW. you win.')
     return
   }
-  title.textContent = 'WASTED'
+  title.textContent = 'Wasted!'
   detail.hidden = true
   detail.textContent = ''
   card.removeAttribute('aria-describedby')
@@ -1082,10 +1088,10 @@ export function showDuelEnd(result: 'win' | 'lose') {
   credits.hidden = true
   menu.hidden = true
   again.focus()
-  announce('WASTED. try again.')
+  announce('Wasted! Try again.')
 }
 
-export function showOver(result: { score: number; best: number; title: string; reason: string }) {
+export function showOver(result: { score: number; title: string; reason: string }) {
   mode = 'over'
   releaseInput()
   setShootReady(false)
@@ -1106,7 +1112,6 @@ export function showOver(result: { score: number; best: number; title: string; r
   must('over-title').textContent = result.title
   must('over-reason').textContent = result.reason
   must('over-score').textContent = `Score ${result.score}`
-  must('over-best').textContent = `Best ${result.best}`
   must('over-board').hidden = true
   must<HTMLButtonElement>('again-btn').focus()
 }
@@ -1226,31 +1231,8 @@ export function initUi() {
 
   play.addEventListener('click', () => handlers.onPlay?.())
   must<HTMLButtonElement>('welcome-start').addEventListener('click', () => dismissWelcome())
-  must<HTMLButtonElement>('board-btn').addEventListener('click', () => {
-    must('board-card').hidden = false
-    must<HTMLElement>('board-title').focus()
-    announce('Scoreboard.')
-    void loadBoard()
-  })
-  must<HTMLButtonElement>('board-close').addEventListener('click', () => {
-    must('board-card').hidden = true
-    must<HTMLButtonElement>('board-btn').focus()
-  })
-  must<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
-    must('restart-card').hidden = false
-    must<HTMLElement>('restart-title').focus()
-    announce('Restart from Level 1. Your best score stays on the board.')
-  })
-  must<HTMLButtonElement>('restart-yes').addEventListener('click', () => {
-    must('restart-card').hidden = true
-    clearLevelProgress()
-    handlers.onRestart?.()
-  })
-  must<HTMLButtonElement>('restart-no').addEventListener('click', () => {
-    must('restart-card').hidden = true
-    must<HTMLButtonElement>('restart-btn').focus()
-    announce('Staying on your saved level.')
-  })
+  must<HTMLButtonElement>('help-btn').addEventListener('click', () => openHelp())
+  must<HTMLButtonElement>('help-close').addEventListener('click', () => closeHelp())
   must<HTMLButtonElement>('gold-continue').addEventListener('click', () => hideGoldFound())
   again.addEventListener('click', () => handlers.onAgain?.())
   menu.addEventListener('click', () => handlers.onMenu?.())
@@ -1265,7 +1247,6 @@ export function initUi() {
   must<HTMLButtonElement>('credits-menu').addEventListener('click', () => handlers.onMenu?.())
   pause.addEventListener('click', () => handlers.onTogglePause?.())
   resume.addEventListener('click', () => handlers.onTogglePause?.())
-  must<HTMLButtonElement>('front-btn').addEventListener('click', () => handlers.onFront?.())
   ;([1, 2, 3, 4, 5, 6, 7, 8] as const).forEach((level) => {
     must<HTMLButtonElement>(`jump-level-${level}`).addEventListener('click', () => {
       if (!isLevelUnlocked(level)) return
@@ -1301,11 +1282,18 @@ export function initUi() {
       return
     }
 
+    if (!must('help-card').hidden) {
+      if (event.code === 'Escape') {
+        event.preventDefault()
+        closeHelp()
+      }
+      return
+    }
+
     if (!must('board-card').hidden) {
       if (event.code === 'Escape') {
         event.preventDefault()
         must('board-card').hidden = true
-        must<HTMLButtonElement>('board-btn').focus()
       }
       return
     }
@@ -1314,7 +1302,6 @@ export function initUi() {
       if (event.code === 'Escape') {
         event.preventDefault()
         must('restart-card').hidden = true
-        must<HTMLButtonElement>('restart-btn').focus()
       }
       return
     }

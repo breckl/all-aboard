@@ -6,7 +6,6 @@ import {
   continueLevel,
   continueScore,
   publishScore,
-  rememberBest,
   setHandlers,
   showOver,
   type FailReason,
@@ -32,7 +31,6 @@ export class GameOver extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#000000')
     this.desert = new Desert(this)
     this.train = new Train(this)
-    const best = rememberBest(this.score)
     const title =
       this.reason === 'win' || this.reason === 'duel'
         ? 'You got them!'
@@ -40,7 +38,7 @@ export class GameOver extends Phaser.Scene {
           ? 'You made it'
           : this.reason === 'bullet' || this.reason === 'bomb' || this.reason === 'outgunned'
             ? 'Wasted'
-            : 'Game over'
+            : 'Game Over'
     let reasonText = 'A bullet hit you.'
     if (this.reason === 'gap') reasonText = 'You fell between the train cars.'
     else if (this.reason === 'side') reasonText = 'You fell off the train.'
@@ -54,9 +52,9 @@ export class GameOver extends Phaser.Scene {
     else if (this.reason === 'ride') reasonText = 'You jumped the cacti and bushes.'
     else if (this.reason === 'duel') reasonText = 'You won the duel.'
     else if (this.reason === 'outgunned') reasonText = 'The bandit shot you.'
-    showOver({ score: this.score, best, title, reason: reasonText })
+    showOver({ score: this.score, title, reason: reasonText })
     publishScore(this.score)
-    announce(`${title}. ${reasonText} Score ${this.score}. Best ${best}.`)
+    announce(`${title}. ${reasonText} Score ${this.score}.`)
     setHandlers({
       onAgain: () => {
         const level = continueLevel()

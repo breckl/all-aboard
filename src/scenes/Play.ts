@@ -81,6 +81,9 @@ export class Play extends Phaser.Scene {
   private score = 0
   private lives = LIVES
   private hurt = 0
+  /** Score and hit words still floating up. Hit words stay above the others. */
+  private floaters: Phaser.GameObjects.Text[] = []
+  private hurtFloaters = new Set<Phaser.GameObjects.Text>()
   private spawnTimer = 1.15
   private shotsFired = 0
   private shootWait = 0
@@ -125,6 +128,8 @@ export class Play extends Phaser.Scene {
     this.score = 0
     this.lives = LIVES
     this.hurt = 0
+    this.floaters = []
+    this.hurtFloaters.clear()
     this.spawnTimer = 1.15
     this.shotsFired = 0
     this.shootWait = 0
@@ -272,7 +277,7 @@ export class Play extends Phaser.Scene {
       this.hurt = HURT_SEC
       this.player.sprite.setTint(0xff8b7a)
       if (!this.reduced) this.cameras.main.shake(120, 0.004)
-      this.popup('Ouch!')
+      this.popup('Ouch!', true)
       announce(`Hit. Lost 5 points. ${livesLeft(this.lives)}`)
     }
 
@@ -328,7 +333,7 @@ export class Play extends Phaser.Scene {
         this.hurt = HURT_SEC
         this.player.sprite.setTint(0xff8b7a)
         if (!this.reduced) this.cameras.main.shake(160, 0.006)
-        this.popup('Boom!')
+        this.popup('Ouch!', true)
         announce(`A bomb hit you. Lost a heart. ${livesLeft(this.lives)}`)
       }
     }
@@ -900,21 +905,43 @@ export class Play extends Phaser.Scene {
     })
   }
 
-  private popup(message: string) {
+  private popup(message: string, hurt = false) {
+    // One line of this font, so a hit word clears the score word under it.
+    const line = 56
+    let y = this.player.y - 54
+    this.floaters = this.floaters.filter((item) => item.active)
+    if (hurt) {
+      for (const item of this.floaters) y = Math.min(y, item.y - line)
+    } else if (this.hurtFloaters.size > 0) {
+      let lowestHurt = Number.NEGATIVE_INFINITY
+      for (const item of this.hurtFloaters) {
+        if (item.active) lowestHurt = Math.max(lowestHurt, item.y)
+      }
+      if (lowestHurt !== Number.NEGATIVE_INFINITY) y = Math.max(y, lowestHurt + line)
+    }
+
     const text = this.add
-      .text(this.player.x, this.player.y - 54, message, {
+      .text(this.player.x, y, message, {
         fontFamily: FONT,
         fontSize: '32px',
-        color: '#1c140c',
-        stroke: '#ffe14a',
+        color: hurt ? '#ffffff' : '#1c140c',
+        stroke: hurt ? '#ff2d2d' : '#ffe14a',
         strokeThickness: 8,
         padding: { x: 8, y: 6 },
       })
       .setOrigin(0.5)
-      .setDepth(40)
+      .setDepth(hurt ? 50 : 40)
+
+    this.floaters.push(text)
+    if (hurt) this.hurtFloaters.add(text)
+    const remove = () => {
+      this.hurtFloaters.delete(text)
+      this.floaters = this.floaters.filter((item) => item !== text)
+      text.destroy()
+    }
 
     if (this.reduced) {
-      this.time.delayedCall(450, () => text.destroy())
+      this.time.delayedCall(450, remove)
       return
     }
 
@@ -923,7 +950,7 @@ export class Play extends Phaser.Scene {
       y: text.y - 36,
       alpha: 0,
       duration: 520,
-      onComplete: () => text.destroy(),
+      onComplete: remove,
     })
   }
 

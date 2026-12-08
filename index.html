@@ -108,7 +108,6 @@
 
         <section id="name-card" class="card name-card" hidden role="dialog" aria-modal="true" aria-labelledby="name-title">
           <h2 id="name-title" tabindex="-1">Your name</h2>
-          <a id="watch-clip" class="clip-box" href="./clip.html">watch short animated clip</a>
           <form id="name-form">
             <label for="player-name">Type your name. Use the same name to continue your game.</label>
             <input id="player-name" type="text" maxlength="16" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" />
@@ -118,18 +117,10 @@
         </section>
 
         <section id="menu" class="card" hidden aria-labelledby="title">
-          <h1 id="title">All aboard</h1>
+          <h1 id="title">All Aboard</h1>
           <p class="lead">Stay on top of the train while the desert rolls by.</p>
-          <ul>
-            <li id="menu-board">Chase the train, then press Space three times within 5 seconds to jump on.</li>
-            <li id="menu-move">Move left and right to dodge bullets.</li>
-            <li>A bullet costs one life. Falling off the train costs all three.</li>
-            <li>Jump the gaps between the cars.</li>
-            <li id="menu-controls">Press the spacebar to jump. Arrow keys move left and right.</li>
-          </ul>
           <button type="button" id="play-btn" class="primary" disabled>Loading</button>
-          <button type="button" id="restart-btn" class="secondary" disabled>Restart</button>
-          <button type="button" id="board-btn" class="secondary" disabled>Scoreboard</button>
+          <button type="button" id="help-btn" class="secondary">Instructions</button>
           <p id="menu-levels-label" class="level-jumps-label" hidden>Levels</p>
           <div id="menu-levels" class="level-jumps" role="group" aria-labelledby="menu-levels-label" hidden>
             <button type="button" id="menu-level-1" class="secondary">Level 1</button>
@@ -146,6 +137,20 @@
               <button type="button" id="menu-level-8" class="secondary">The Final Draw</button>
             </div>
           </section>
+        </section>
+
+        <section id="help-card" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+          <div class="card level-code-card">
+            <h2 id="help-title" tabindex="-1">Instructions</h2>
+            <ul>
+              <li id="menu-board">Chase the train, then press Space three times within 5 seconds to jump on.</li>
+              <li id="menu-move">Move left and right to dodge bullets.</li>
+              <li>A bullet costs one life. Falling off the train costs all three.</li>
+              <li>Jump the gaps between the cars.</li>
+              <li id="menu-controls">Press the spacebar to jump. Arrow keys move left and right.</li>
+            </ul>
+            <button type="button" id="help-close" class="secondary">Close</button>
+          </div>
         </section>
 
         <section id="board-card" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="board-title">
@@ -189,7 +194,6 @@
         <section id="pause-card" class="card" hidden aria-labelledby="pause-title">
           <h2 id="pause-title">Paused</h2>
           <button type="button" id="resume-btn" class="secondary">Resume</button>
-          <button type="button" id="front-btn" class="secondary">Front screen</button>
           <p id="level-jumps-label" class="level-jumps-label">Jump to a level</p>
           <div id="level-jumps" class="level-jumps" role="group" aria-labelledby="level-jumps-label">
             <button type="button" id="jump-level-1" class="secondary" aria-label="Jump to Level 1">Level 1</button>
@@ -246,9 +250,9 @@
         </section>
 
         <section id="duel-end" class="card duel-end" hidden role="dialog" aria-modal="true" aria-labelledby="duel-end-title">
-          <h2 id="duel-end-title" tabindex="-1">WASTED</h2>
+          <h2 id="duel-end-title" tabindex="-1">Wasted!</h2>
           <p id="duel-end-detail" hidden>you win</p>
-          <button type="button" id="duel-again">try again</button>
+          <button type="button" id="duel-again" class="primary">Try Again</button>
           <button type="button" id="duel-credits" class="secondary" hidden>credits</button>
           <button type="button" id="duel-menu" class="secondary" hidden>menu</button>
         </section>
@@ -276,10 +280,9 @@
         </section>
 
         <section id="over-card" class="card" hidden aria-labelledby="over-title">
-          <h2 id="over-title">Game over</h2>
+          <h2 id="over-title">Game Over</h2>
           <p id="over-reason"></p>
           <p id="over-score" class="big"></p>
-          <p id="over-best"></p>
           <p id="over-board" hidden></p>
           <div class="actions">
             <button type="button" id="again-btn" class="primary">Play again</button>

@@ -340,30 +340,6 @@ ul {
   line-height: 1.15;
 }
 
-.clip-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 64px;
-  margin: 8px 0 12px;
-  padding: 10px 12px;
-  border: 3px solid var(--ink);
-  border-radius: 16px;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: "Rye", "Trebuchet MS", sans-serif;
-  font-size: 18px;
-  line-height: 1.2;
-  text-align: center;
-  text-decoration: none;
-}
-
-.clip-box:focus-visible {
-  outline: 3px solid var(--sun);
-  outline-offset: 3px;
-}
-
 .name-card label {
   display: block;
   margin: 8px 0;
@@ -546,14 +522,8 @@ ul {
 }
 
 #duel-again {
-  min-width: 44px;
-  min-height: 64px;
-  padding: 8px 16px;
-  border: none;
-  background: transparent;
-  color: var(--paper);
-  font-family: "Rye", "Trebuchet MS", sans-serif;
-  font-size: 28px;
+  width: 100%;
+  margin-top: 12px;
 }
 
 #duel-end #duel-menu,
@@ -761,16 +731,14 @@ ul {
 }
 
 #menu #play-btn,
-#menu #restart-btn,
-#menu #board-btn {
+#menu #help-btn {
   width: 100%;
   min-height: 64px;
   padding: 8px 12px;
   font-size: 20px;
 }
 
-#menu #restart-btn,
-#menu #board-btn {
+#menu #help-btn {
   margin-top: 8px;
 }
 
@@ -910,9 +878,12 @@ h2 {
   margin: 16px 0 0;
 }
 
-#front-btn {
-  width: 100%;
-  margin-top: 10px;
+#help-card .level-code-card {
+  overflow-y: auto;
+}
+
+#help-card ul {
+  margin: 8px 0 4px;
 }
 
 .level-jumps {

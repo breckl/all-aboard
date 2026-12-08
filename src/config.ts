@@ -30,8 +30,10 @@ export const FAST_BULLET_BONUS = 100
 export const TRAIN_LEVEL_GOAL = 100
 /** Points needed on Level 2. */
 export const LEVEL_TWO_GOAL = 200
-/** Points needed on Level 4 and Level 5 (faster train stretches). */
+/** Points needed on Level 4, the faster train stretch. */
 export const FAST_TRAIN_GOAL = 250
+/** Level 5, the last train stretch, needs 100 more points than Level 4. */
+export const LAST_TRAIN_GOAL = FAST_TRAIN_GOAL + 100
 /** Absolute scores used when jumping into a level from the menu. */
 export const LEVEL_TWO_SCORE = 100
 export const LEVEL_TWO_PAUSE_MS = 5000
@@ -47,7 +49,8 @@ export const LEVEL_EIGHT_SCORE = 900
 /** Relative score needed to clear a train stretch. */
 export function trainGoal(level: number) {
   if (level === 2) return LEVEL_TWO_GOAL
-  if (level === 5 || level === 7) return FAST_TRAIN_GOAL
+  if (level === 7) return LAST_TRAIN_GOAL
+  if (level === 5) return FAST_TRAIN_GOAL
   return TRAIN_LEVEL_GOAL
 }
 
