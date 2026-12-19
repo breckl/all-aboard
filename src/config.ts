@@ -24,32 +24,41 @@ export const BASE_SCROLL = 280
 export const GROUND_SCROLL = 0.55
 
 export const BULLET_EXTRA_SPEED = 200
+/** Level 1 shots. Slower than the other train levels. */
+export const LEVEL_ONE_BULLET_EXTRA = 120
 /** How much faster mid/fast train bullets travel than a Level 1 bullet. */
 export const FAST_BULLET_BONUS = 100
-/** Points needed on Level 1 and Level 3 train stretches. */
-export const TRAIN_LEVEL_GOAL = 100
-/** Points needed on Level 2. */
+/** Level 3 and Level 4 bullet speed in px/s. Ramps across the stretch. */
+export const MID_BULLET_SPEED_START = 500
+export const MID_BULLET_SPEED_END = 530
+/** Points needed on Level 1 and Level 2 (the bomb stretch). */
+export const TRAIN_LEVEL_GOAL = 75
+/** Points needed on Level 3, the faster bullet stretch. */
 export const LEVEL_TWO_GOAL = 200
 /** Points needed on Level 4, the faster train stretch. */
 export const FAST_TRAIN_GOAL = 250
-/** Level 5, the last train stretch, needs 100 more points than Level 4. */
+/** Points needed on Level 5. Levels 6 and 7 use this same goal. */
 export const LAST_TRAIN_GOAL = FAST_TRAIN_GOAL + 100
 /** Absolute scores used when jumping into a level from the menu. */
-export const LEVEL_TWO_SCORE = 100
+export const LEVEL_TWO_SCORE = 75
 export const LEVEL_TWO_PAUSE_MS = 5000
-/** Score when entering Level 3 from a jump. */
-export const LEVEL_THREE_SCORE = 300
+/** Score when entering Level 3 (faster bullets) from a jump. */
+export const LEVEL_THREE_SCORE = 150
 /** Score when entering Target Practice / Level 4 from a jump. */
 export const LEVEL_FOUR_SCORE = 400
 /** Score when entering Keep Riding / Level 5 from a jump. */
 export const LEVEL_SIX_SCORE = 650
+/** Score when entering Level 6 from a jump. */
+export const LEVEL_NINE_SCORE = LEVEL_SIX_SCORE + LAST_TRAIN_GOAL
+/** Score when entering Level 7 from a jump. */
+export const LEVEL_TEN_SCORE = LEVEL_NINE_SCORE + LAST_TRAIN_GOAL
 /** Score when entering The Final Draw from a jump. */
 export const LEVEL_EIGHT_SCORE = 900
 
 /** Relative score needed to clear a train stretch. */
 export function trainGoal(level: number) {
-  if (level === 2) return LEVEL_TWO_GOAL
-  if (level === 7) return LAST_TRAIN_GOAL
+  if (level === 3) return LEVEL_TWO_GOAL
+  if (level === 7 || level === 9 || level === 10) return LAST_TRAIN_GOAL
   if (level === 5) return FAST_TRAIN_GOAL
   return TRAIN_LEVEL_GOAL
 }
@@ -67,7 +76,7 @@ export const TARGET_COUNT = 4
 export const TARGET_RADIUS = 28
 /** Shortest countdown, in seconds, after a bomb comes into sight. */
 export const BOMB_STEP = 0.55
-/** Radius of the red circle around a Level 3 bomb. */
+/** Radius of the red circle around a bomb. */
 export const BOMB_BLAST = 76
 export const BULLET_RADIUS = 13
 
@@ -101,13 +110,19 @@ function rampScroll(start: number, end: number, gapsCleared: number) {
   return start + (end - start) * t
 }
 
+/** Level 3 and Level 4 shots, from 500 to 530 px/s over the stretch. */
+export function midBulletSpeed(gapsCleared: number) {
+  const t = Math.min(1, Math.max(0, gapsCleared) / SCROLL_RAMP_GAPS)
+  return MID_BULLET_SPEED_START + (MID_BULLET_SPEED_END - MID_BULLET_SPEED_START) * t
+}
+
 /** Train scroll speed in px/s. Levels ramp with gaps cleared on that stretch. */
 export function scrollSpeed(gapsCleared: number, level = 1) {
   if (level === 1) return rampScroll(280, 300, gapsCleared)
-  if (level === 2) return rampScroll(300, 330, gapsCleared)
-  if (level === 3) return 300
+  if (level === 2) return 300
+  if (level === 3) return rampScroll(300, 330, gapsCleared)
   if (level === 5) return rampScroll(300, 330, gapsCleared)
-  if (level === 7) return rampScroll(330, 350, gapsCleared)
+  if (level === 7 || level === 9 || level === 10) return rampScroll(330, 350, gapsCleared)
   return BASE_SCROLL
 }
 
@@ -126,7 +141,7 @@ export function closeGap(scroll: number) {
 }
 
 /**
- * Level 3 gap. Hoppable when the train restarts at 280px/s,
+ * Bomb-level gap. Hoppable when the train restarts at 280px/s,
  * and still a fall at 560px/s.
  */
 export function levelThreeGap(scroll: number) {
@@ -134,7 +149,7 @@ export function levelThreeGap(scroll: number) {
   return Math.round(deadly + GAP_EDGE * 2)
 }
 
-/** Gaps taller than this are pulled in when Level 3 starts. */
+/** Gaps taller than this are pulled in when a bomb level starts. */
 export const LEVEL_THREE_GAP_LIMIT = 124
 
 export function prefersReducedMotion() {

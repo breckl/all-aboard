@@ -33,7 +33,7 @@ function nameKey(name) {
 
 function cleanLevel(value) {
   const level = typeof value === 'number' ? value : Number(value)
-  if (!Number.isInteger(level) || level < 1 || level > 8) return null
+  if (!Number.isInteger(level) || level < 1 || level > 10) return null
   return level
 }
 

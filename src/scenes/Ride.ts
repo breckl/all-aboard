@@ -15,6 +15,7 @@ import { consumeJump } from '../controls'
 import { paintRideHorizon, type RideHorizon } from '../graphics/sideDesert'
 import {
   announce,
+  beginRun,
   hideHint,
   hideLevel,
   livesLeft,
@@ -26,7 +27,6 @@ import {
   type LevelId,
   setLives,
   setScore,
-  showGoldFound,
   showLevel,
   showPaused,
   showResumeCountdown,
@@ -139,6 +139,7 @@ export class Ride extends Phaser.Scene {
     this.horse = this.add.sprite(HORSE_X, GROUND, 'horse-run', 0).setOrigin(0.5, 1).setScale(HORSE_SCALE).setDepth(6)
     this.horse.play('horse-gallop')
     setScore(this.score)
+    beginRun(6, this.score)
     saveProgress({ lastLevel: 6 })
     setHandlers({
       onTogglePause: () => this.togglePause(),
@@ -151,7 +152,7 @@ export class Ride extends Phaser.Scene {
       stopMusic()
     })
     setRideProgress(0, CLEARS_TO_WIN)
-    showLevel('Keep Riding', 'Clear 10 hazards.')
+    showLevel('Keep Riding', 'Clear 10 hazards')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.beginRide())
   }
 
@@ -292,17 +293,6 @@ export class Ride extends Phaser.Scene {
     setScore(this.score)
     saveProgress({ score: this.score, hasGold: true })
     announce('Legendary gold bar. Plus 1500 points.')
-    this.paused = true
-    releaseInput()
-    pauseMusic()
-    this.scene.pause()
-    showGoldFound(() => {
-      if (this.ended) return
-      this.paused = false
-      if (this.scene.isPaused()) this.scene.resume()
-      resumeMusic()
-      showRide(false)
-    })
   }
 
   private ensureAhead() {
@@ -412,7 +402,7 @@ export class Ride extends Phaser.Scene {
       this.tweens.add({ targets: text, y: text.y - 24, alpha: 0, duration: 500 })
     }
     this.time.delayedCall(700, () => {
-      this.scene.start('GameOver', { score: this.score, reason })
+      this.scene.start('GameOver', { score: this.score, reason, level: 6 as LevelId })
     })
   }
 
@@ -424,7 +414,7 @@ export class Ride extends Phaser.Scene {
     if (this.scene.isPaused()) this.scene.resume()
     if (level === 6) this.scene.restart({ score: this.score })
     else if (level === 8) this.scene.start('Duel', { score: this.score })
-    else if (level === 1) this.scene.start('Play')
+    else if (level === 1) this.scene.start('Play', { jumpLevel: 1 })
     else this.scene.start('Play', { jumpLevel: level })
   }
 

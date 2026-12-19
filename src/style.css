@@ -21,7 +21,7 @@ body {
   margin: 0;
   height: 100%;
   background: #1c140c;
-  touch-action: none;
+  touch-action: manipulation;
 }
 
 body {
@@ -742,31 +742,36 @@ ul {
   margin-top: 8px;
 }
 
-#menu .level-jumps-label {
+#menu .level-jumps-label,
+#pause-card .level-jumps-label {
   margin-top: 12px;
   color: var(--paper);
 }
 
-#menu .level-jumps {
+#menu .level-jumps,
+#pause-card .level-jumps {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-top: 8px;
 }
 
-#menu .level-jumps button {
+#menu .level-jumps button,
+#pause-card .level-jumps button {
   min-height: 48px;
   padding: 6px 4px;
   font-size: 15px;
   white-space: nowrap;
 }
 
-#menu .minigames {
+#menu .minigames,
+#pause-card .minigames {
   margin-top: 12px;
   padding: 10px 10px 12px;
   border: 3px solid var(--sun);
   border-radius: 16px;
 }
 
-#menu .minigames h2 {
+#menu .minigames h2,
+#pause-card .minigames h2 {
   margin: 0 0 8px;
   color: var(--sun);
   font-size: 22px;
@@ -774,12 +779,14 @@ ul {
   text-align: center;
 }
 
-#menu .minigames .level-jumps {
+#menu .minigames .level-jumps,
+#pause-card .minigames .level-jumps {
   margin-top: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-#menu .minigames .level-jumps button {
+#menu .minigames .level-jumps button,
+#pause-card .minigames .level-jumps button {
   white-space: normal;
   line-height: 1.15;
   font-size: 14px;
@@ -827,6 +834,20 @@ h2 {
   font-size: 20px;
   line-height: 1.35;
   text-align: center;
+}
+
+#pause-card {
+  top: 50%;
+  width: min(86%, 360px);
+  max-height: 94%;
+  padding: 14px 14px 12px;
+}
+
+#pause-card #resume-btn {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  font-size: 20px;
 }
 
 #pause-title {

@@ -30,9 +30,9 @@ type Handlers = {
 }
 
 type Mode = 'welcome' | 'name' | 'menu' | 'play' | 'paused' | 'over' | 'level'
-export type LevelId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+export type LevelId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
 
-/** Player-facing name. Train stretches are Level 1–5; minigames use their titles. */
+/** Player-facing name. Train stretches are Level 1–7; minigames use their titles. */
 export function levelLabel(level: LevelId) {
   switch (level) {
     case 1:
@@ -51,12 +51,16 @@ export function levelLabel(level: LevelId) {
       return 'Level 5'
     case 8:
       return 'The Final Draw'
+    case 9:
+      return 'Level 6'
+    case 10:
+      return 'Level 7'
   }
 }
 
 const LEVEL_CODE = 'football forever'
 const CLEARED_KEY = 'all-aboard-cleared'
-const CAMPAIGN: LevelId[] = [1, 2, 3, 4, 5, 6, 7, 8]
+const CAMPAIGN: LevelId[] = [1, 2, 3, 4, 5, 6, 7, 9, 10, 8]
 
 let mode: Mode = 'welcome'
 let codeLevel: LevelId | null = null
@@ -66,6 +70,9 @@ const NAME_KEY = 'roof-run-name'
 let riderName = ''
 let riderScore = 0
 let riderLevel: LevelId = 1
+/** Level the player is actually in. Play Again uses this, not the saved continue point. */
+let runLevel: LevelId = 1
+let runScore = 0
 let riderGold = false
 let ready = false
 let boarded = false
@@ -131,7 +138,7 @@ export function clearLevelProgress() {
   refreshLevelUnlocks()
 }
 
-const TRAIN_LEVELS: LevelId[] = [1, 2, 3, 5, 7]
+const TRAIN_LEVELS: LevelId[] = [1, 2, 3, 5, 7, 9, 10]
 const MINIGAMES: LevelId[] = [4, 6, 8]
 
 export function isLevelUnlocked(level: LevelId) {
@@ -142,7 +149,6 @@ export function isLevelUnlocked(level: LevelId) {
 function refreshLevelUnlocks() {
   let trains = 0
   let minis = 0
-  let jumps = 0
   for (const level of CAMPAIGN) {
     const show = isLevelUnlocked(level)
     const menuBtn = document.getElementById(`menu-level-${level}`) as HTMLButtonElement | null
@@ -152,17 +158,15 @@ function refreshLevelUnlocks() {
       if (show && MINIGAMES.includes(level)) minis += 1
     }
     const jumpBtn = document.getElementById(`jump-level-${level}`) as HTMLButtonElement | null
-    if (jumpBtn) {
-      jumpBtn.hidden = !show
-      if (show) jumps += 1
-    }
+    if (jumpBtn) jumpBtn.hidden = !show
   }
 
   must('menu-levels-label').hidden = trains === 0
   must('menu-levels').hidden = trains === 0
   must('menu-minigames').hidden = minis === 0
-  must('level-jumps-label').hidden = jumps === 0
-  must('level-jumps').hidden = jumps === 0
+  must('pause-levels-label').hidden = trains === 0
+  must('pause-levels').hidden = trains === 0
+  must('pause-minigames').hidden = minis === 0
 }
 
 function must<T extends HTMLElement>(id: string) {
@@ -250,12 +254,12 @@ export function setLives(lives: number) {
     heart.classList.toggle('lost', !filled && !half)
   })
   must('lives-text').textContent = livesLeft(snapped)
-  const youHealth = Math.max(0, Math.min(3, Math.round(snapped)))
+  const youHealth = Math.max(0, Math.min(5, Math.round(snapped)))
   const youMeter = must<HTMLElement>('you-health')
   const youText = youHealth === 1 ? '1 life left' : `${youHealth} lives left`
   youMeter.setAttribute('aria-valuenow', String(youHealth))
   youMeter.setAttribute('aria-valuetext', youText)
-  must<HTMLElement>('you-health-fill').style.width = `${(youHealth / 3) * 100}%`
+  must<HTMLElement>('you-health-fill').style.width = `${(youHealth / 5) * 100}%`
   must('you-lives-count').textContent = String(youHealth)
   wrap.classList.remove('bump')
   void wrap.offsetWidth
@@ -475,6 +479,16 @@ async function loadBoard() {
 
 export function continueLevel() {
   return riderLevel
+}
+
+/** Remember the level that is on screen, including the score it started with. */
+export function beginRun(level: LevelId, score: number) {
+  runLevel = level
+  runScore = score
+}
+
+export function currentRun() {
+  return { level: runLevel, score: runScore }
 }
 
 export function continueScore() {
@@ -919,8 +933,8 @@ export function showDuel(announceStart = false) {
     hideHint()
     announce(
       usesTouchControls()
-        ? 'Duel. You have 3 lives. The bandit has 10. Tap to shoot. Swipe up to jump and dodge.'
-        : 'Duel. You have 3 lives. The bandit has 10. Press F to shoot. Spacebar to jump and dodge.',
+        ? 'Duel. You have 5 lives. The bandit has 10. Tap to shoot. Swipe up to jump and dodge.'
+        : 'Duel. You have 5 lives. The bandit has 10. Press F to shoot. Spacebar to jump and dodge.',
     )
   }
 }
@@ -1247,16 +1261,40 @@ export function initUi() {
   must<HTMLButtonElement>('credits-menu').addEventListener('click', () => handlers.onMenu?.())
   pause.addEventListener('click', () => handlers.onTogglePause?.())
   resume.addEventListener('click', () => handlers.onTogglePause?.())
-  ;([1, 2, 3, 4, 5, 6, 7, 8] as const).forEach((level) => {
-    must<HTMLButtonElement>(`jump-level-${level}`).addEventListener('click', () => {
-      if (!isLevelUnlocked(level)) return
-      hideLevelCode()
-      handlers.onJumpLevel?.(level)
-    })
-    must<HTMLButtonElement>(`menu-level-${level}`).addEventListener('click', () => {
-      if (mode !== 'menu' || !isLevelUnlocked(level)) return
-      handlers.onJumpLevel?.(level)
-    })
+  let lastLevelPick = 0
+  const pickLevel = (level: LevelId, from: 'menu' | 'pause') => {
+    if (!isLevelUnlocked(level)) return
+    if (from === 'menu' && must('menu').hidden) return
+    if (from === 'pause' && must('pause-card').hidden) return
+    const now = performance.now()
+    if (now - lastLevelPick < 500) return
+    lastLevelPick = now
+    hideLevelCode()
+    handlers.onJumpLevel?.(level)
+  }
+  ;([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).forEach((level) => {
+    for (const [id, from] of [
+      [`jump-level-${level}`, 'pause'],
+      [`menu-level-${level}`, 'menu'],
+    ] as const) {
+      const button = must<HTMLButtonElement>(id)
+      let pressed: number | null = null
+      button.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return
+        pressed = event.pointerId
+      })
+      button.addEventListener('pointercancel', () => {
+        pressed = null
+      })
+      // A touch on these buttons sometimes never fires click.
+      button.addEventListener('pointerup', (event) => {
+        if (pressed !== event.pointerId) return
+        pressed = null
+        if (event.pointerType === 'mouse' || event.button !== 0) return
+        pickLevel(level, from)
+      })
+      button.addEventListener('click', () => pickLevel(level, from))
+    }
   })
   must<HTMLFormElement>('level-code-form').addEventListener('submit', (event) => {
     event.preventDefault()

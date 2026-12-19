@@ -29,7 +29,7 @@
             <p class="lives" id="lives-wrap" hidden>
               <span class="label" id="lives-label">
                 <span id="lives-label-text">Lives</span>
-                <span class="health-count" id="you-lives-count" hidden aria-hidden="true">3</span>
+                <span class="health-count" id="you-lives-count" hidden aria-hidden="true">5</span>
               </span>
               <span class="hearts" aria-hidden="true">
                 <span class="heart">♥</span>
@@ -44,9 +44,9 @@
                 role="meter"
                 aria-labelledby="lives-label"
                 aria-valuemin="0"
-                aria-valuemax="3"
-                aria-valuenow="3"
-                aria-valuetext="3 lives left"
+                aria-valuemax="5"
+                aria-valuenow="5"
+                aria-valuetext="5 lives left"
               >
                 <span class="health-fill" id="you-health-fill"></span>
               </span>
@@ -123,11 +123,13 @@
           <button type="button" id="help-btn" class="secondary">Instructions</button>
           <p id="menu-levels-label" class="level-jumps-label" hidden>Levels</p>
           <div id="menu-levels" class="level-jumps" role="group" aria-labelledby="menu-levels-label" hidden>
-            <button type="button" id="menu-level-1" class="secondary">Level 1</button>
-            <button type="button" id="menu-level-2" class="secondary">Level 2</button>
-            <button type="button" id="menu-level-3" class="secondary">Level 3</button>
-            <button type="button" id="menu-level-5" class="secondary">Level 4</button>
-            <button type="button" id="menu-level-7" class="secondary">Level 5</button>
+            <button type="button" id="menu-level-1" class="secondary" aria-label="Level 1">1</button>
+            <button type="button" id="menu-level-2" class="secondary" aria-label="Level 2">2</button>
+            <button type="button" id="menu-level-3" class="secondary" aria-label="Level 3">3</button>
+            <button type="button" id="menu-level-5" class="secondary" aria-label="Level 4">4</button>
+            <button type="button" id="menu-level-7" class="secondary" aria-label="Level 5">5</button>
+            <button type="button" id="menu-level-9" class="secondary" aria-label="Level 6">6</button>
+            <button type="button" id="menu-level-10" class="secondary" aria-label="Level 7">7</button>
           </div>
           <section id="menu-minigames" class="minigames" hidden aria-labelledby="menu-minigames-label">
             <h2 id="menu-minigames-label">Minigames</h2>
@@ -194,17 +196,24 @@
         <section id="pause-card" class="card" hidden aria-labelledby="pause-title">
           <h2 id="pause-title">Paused</h2>
           <button type="button" id="resume-btn" class="secondary">Resume</button>
-          <p id="level-jumps-label" class="level-jumps-label">Jump to a level</p>
-          <div id="level-jumps" class="level-jumps" role="group" aria-labelledby="level-jumps-label">
-            <button type="button" id="jump-level-1" class="secondary" aria-label="Jump to Level 1">Level 1</button>
-            <button type="button" id="jump-level-2" class="secondary" aria-label="Jump to Level 2">Level 2</button>
-            <button type="button" id="jump-level-3" class="secondary" aria-label="Jump to Level 3">Level 3</button>
-            <button type="button" id="jump-level-4" class="secondary" aria-label="Jump to Target Practice">Target Practice</button>
-            <button type="button" id="jump-level-5" class="secondary" aria-label="Jump to Level 4">Level 4</button>
-            <button type="button" id="jump-level-6" class="secondary" aria-label="Jump to Keep Riding">Keep Riding</button>
-            <button type="button" id="jump-level-7" class="secondary" aria-label="Jump to Level 5">Level 5</button>
-            <button type="button" id="jump-level-8" class="secondary" aria-label="Jump to The Final Draw">The Final Draw</button>
+          <p id="pause-levels-label" class="level-jumps-label" hidden>Levels</p>
+          <div id="pause-levels" class="level-jumps" role="group" aria-labelledby="pause-levels-label" hidden>
+            <button type="button" id="jump-level-1" class="secondary" aria-label="Jump to Level 1">1</button>
+            <button type="button" id="jump-level-2" class="secondary" aria-label="Jump to Level 2">2</button>
+            <button type="button" id="jump-level-3" class="secondary" aria-label="Jump to Level 3">3</button>
+            <button type="button" id="jump-level-5" class="secondary" aria-label="Jump to Level 4">4</button>
+            <button type="button" id="jump-level-7" class="secondary" aria-label="Jump to Level 5">5</button>
+            <button type="button" id="jump-level-9" class="secondary" aria-label="Jump to Level 6">6</button>
+            <button type="button" id="jump-level-10" class="secondary" aria-label="Jump to Level 7">7</button>
           </div>
+          <section id="pause-minigames" class="minigames" hidden aria-labelledby="pause-minigames-label">
+            <h2 id="pause-minigames-label">Minigames</h2>
+            <div class="level-jumps" role="group" aria-labelledby="pause-minigames-label">
+              <button type="button" id="jump-level-4" class="secondary" aria-label="Jump to Target Practice">Target Practice</button>
+              <button type="button" id="jump-level-6" class="secondary" aria-label="Jump to Keep Riding">Keep Riding</button>
+              <button type="button" id="jump-level-8" class="secondary" aria-label="Jump to The Final Draw">The Final Draw</button>
+            </div>
+          </section>
         </section>
 
         <section id="level-code" class="level-code" hidden role="dialog" aria-modal="true" aria-labelledby="level-code-title">

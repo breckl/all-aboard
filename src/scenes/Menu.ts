@@ -33,7 +33,7 @@ export class Menu extends Phaser.Scene {
     const startLevel = (level: LevelId) => {
       if (level === 6) this.scene.start('Ride', { score: continueScore() })
       else if (level === 8) this.scene.start('Duel', { score: continueScore() })
-      else if (level === 1) this.scene.start('Play')
+      else if (level === 1) this.scene.start('Play', {})
       else this.scene.start('Play', { jumpLevel: level })
     }
     setHandlers({
@@ -41,14 +41,14 @@ export class Menu extends Phaser.Scene {
       onRestart: () => {
         clearLevelProgress()
         saveProgress({ lastLevel: 1 })
-        this.scene.start('Play')
+        this.scene.start('Play', {})
       },
       onJumpLevel: (level) => startLevel(level),
     })
     markReady()
     if (consumeLevelOneStart()) {
       void resumeSavedPlayer().finally(() => {
-        if (this.scene.isActive()) this.scene.start('Play')
+        if (this.scene.isActive()) this.scene.start('Play', {})
       })
       return
     }

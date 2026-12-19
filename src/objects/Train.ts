@@ -19,6 +19,13 @@ import {
 } from '../config'
 import { BOMB_ORIGIN_Y, BOMB_SCALE, MEDKIT_SCALE } from '../graphics/gearSprites'
 
+/** Shortest roof between gaps. The screen is 1080px tall. */
+const MIN_CAR = 530
+const CAR_VARIATION = 140
+/** Every other car is a longer one. */
+const LONG_CAR = 560
+const LONG_CAR_VARIATION = 260
+
 /** Legendary bar is a 1024px sheet; keep it a touch bigger than a med kit. */
 const GOLD_SCALE = 0.2
 import { drawCar, drawCoupler } from '../graphics/textures'
@@ -194,7 +201,7 @@ export class Train {
     this.segments.length = 0
     this.gapsSpawned = 2
     const ahead = 230
-    const h = ahead + 180
+    const h = Math.max(MIN_CAR, ahead + 180)
     const y = playerY - ahead
     this.segments.push(this.makeCar(y, h))
     this.fillAhead(BASE_SCROLL)
@@ -438,7 +445,9 @@ export class Train {
       const link = drawCoupler(this.scene, gapH)
       link.setPosition(TRAIN_LEFT + TRAIN_WIDTH / 2, Math.round(gapY)).setDepth(9)
       this.segments.push({ kind: 'gap', y: gapY, h: gapH, view: link, cleared: false })
-      const carH = close ? 560 + Math.random() * 260 : 340 + Math.random() * 140
+      const carH = close
+        ? LONG_CAR + Math.random() * LONG_CAR_VARIATION
+        : MIN_CAR + Math.random() * CAR_VARIATION
       this.segments.push(this.makeCar(top - gapH - carH, carH))
     }
   }

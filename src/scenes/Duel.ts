@@ -6,6 +6,7 @@ import { chamberBusy, fireChamber } from '../chamber'
 import { consumeJump, consumeShoot } from '../controls'
 import {
   announce,
+  beginRun,
   hideHint,
   hideLevel,
   livesLeft,
@@ -54,7 +55,7 @@ const BANDIT_MUZZLE_Y = 106
 const YOU_REACH = 28
 const BANDIT_REACH = 38
 const BANDIT_LIVES = 10
-const YOU_LIVES = BANDIT_LIVES - 7
+const YOU_LIVES = 5
 
 type Shot = {
   image: Phaser.GameObjects.Image
@@ -103,6 +104,7 @@ export class Duel extends Phaser.Scene {
     this.hinted = true
     this.gunLoaded = true
     this.shootWait = 0
+    beginRun(8, this.score)
     saveProgress({ lastLevel: 8 })
     this.youLives = YOU_LIVES
     this.banditLives = BANDIT_LIVES
@@ -138,7 +140,7 @@ export class Duel extends Phaser.Scene {
       releaseInput()
       stopMusic()
     })
-    showLevel('The Final Draw', 'Kill the Bandit.')
+    showLevel('The Final Draw', 'Kill the Bandit')
     this.time.delayedCall(LEVEL_TWO_PAUSE_MS, () => this.beginDuel())
   }
 
@@ -349,7 +351,7 @@ export class Duel extends Phaser.Scene {
     if (this.scene.isPaused()) this.scene.resume()
     if (level === 6) this.scene.start('Ride', { score: this.score })
     else if (level === 8) this.scene.restart({ score: this.score })
-    else if (level === 1) this.scene.start('Play')
+    else if (level === 1) this.scene.start('Play', { jumpLevel: 1 })
     else this.scene.start('Play', { jumpLevel: level })
   }
 
